@@ -23,7 +23,7 @@ fn main() {
     collect(&root, &mut files);
     let mut code = String::from("pub static RULE_FILES: &[(&str, &str)] = &[\n");
     for f in &files {
-        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\', "/");
+        let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
         writeln!(code, "    ({rel:?}, include_str!({:?})),", f.to_string_lossy()).unwrap();
     }
     code.push_str("];\n");
