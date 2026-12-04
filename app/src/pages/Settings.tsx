@@ -122,7 +122,7 @@ export default function SettingsPage(p: Shared) {
       <section className="card stack">
         <h2>About</h2>
         <p className="muted small">
-          What Ate My Disk 0.1.1 · Free software under the GNU GPL version 3. Cleanup rules and their descriptions come from MangoDisk
+          What Ate My Disk 0.1.2 · Free software under the GNU GPL version 3. Cleanup rules and their descriptions come from MangoDisk
           (github.com/harry0703/MangoDisk), also GPL-3.0.
         </p>
       </section>

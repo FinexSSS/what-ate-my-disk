@@ -224,6 +224,38 @@ pub fn user_busy() -> bool {
     !(state == 5 || state == 7)
 }
 
+/// Opens File Explorer at the folder that holds `path`, with that file or folder selected.
+///
+/// Uses the shell directly rather than "explorer.exe /select,...": Explorer's command line
+/// replaces anything that looks like %NAME% with a variable, so a folder literally named
+/// "%LOCALAPPDATA%" (which some apps create by mistake) would send it to the wrong place.
+pub fn show_in_explorer(path: &Path) -> Result<(), String> {
+    let path = path.to_path_buf();
+    std::thread::spawn(move || {
+        use windows_sys::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+        use windows_sys::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
+        let w = wide(&path);
+        // SAFETY: COM is initialised for this thread only; the item list is freed below.
+        unsafe {
+            let hr = CoInitializeEx(std::ptr::null(), COINIT_APARTMENTTHREADED as u32);
+            let pidl = ILCreateFromPathW(w.as_ptr());
+            let result = if pidl.is_null() {
+                Err("Windows could not find that location.".to_string())
+            } else {
+                let r = SHOpenFolderAndSelectItems(pidl, 0, std::ptr::null(), 0);
+                ILFree(pidl);
+                if r >= 0 { Ok(()) } else { Err(format!("File Explorer could not open it (0x{r:08X}).")) }
+            };
+            if hr >= 0 {
+                CoUninitialize();
+            }
+            result
+        }
+    })
+    .join()
+    .map_err(|_| "File Explorer could not be opened.".to_string())?
+}
+
 /// Lowers the current thread's CPU, disk and memory priority (for background work).
 pub fn background_thread() {
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
