@@ -77,7 +77,8 @@ pub fn forecast(samples: &[Sample]) -> Option<Forecast> {
     if !(0.0..3650.0).contains(&days_left) {
         return None;
     }
-    Some(Forecast { full_at: ((last_x + days_left) * DAY as f64) as i64, per_day: slope, days_used: pts.len(), r2 })
+    let last_at = samples.last()?.at;
+    Some(Forecast { full_at: last_at + (days_left * DAY as f64) as i64, per_day: slope, days_used: pts.len(), r2 })
 }
 
 #[cfg(test)]
@@ -94,7 +95,7 @@ mod tests {
         let f = forecast(&s).unwrap();
         assert!((f.per_day - (1u64 << 30) as f64).abs() < 1.0e6);
         // 300 + 29 used on day 29, 171 GB left at 1 GB a day.
-        assert_eq!((f.full_at - s.last().unwrap().at) / DAY, 171);
+        assert_eq!(((f.full_at - s.last().unwrap().at) as f64 / DAY as f64).round(), 171.0);
     }
 
     #[test]

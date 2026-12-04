@@ -126,3 +126,31 @@ pub fn expand_env(s: &str) -> String {
     }
     from_wide(&buf[..n])
 }
+
+/// Creates (or opens) a key and writes string values into it; an empty name is the default value.
+pub fn create_with_strings(root: HKEY, path: &str, values: &[(&str, &str)]) -> bool {
+    let w = wide(path);
+    let mut h: HKEY = std::ptr::null_mut();
+    // SAFETY: NUL-terminated path; the key is closed by Key's Drop.
+    let rc = unsafe {
+        RegCreateKeyExW(root, w.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, std::ptr::null_mut())
+    };
+    if rc != ERROR_SUCCESS {
+        return false;
+    }
+    let key = Key(h);
+    values.iter().all(|(name, value)| {
+        let n = wide(name);
+        let v = wide(value);
+        let name_ptr = if name.is_empty() { std::ptr::null() } else { n.as_ptr() };
+        // SAFETY: data length in bytes including the terminating NUL.
+        unsafe { RegSetValueExW(key.0, name_ptr, 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32) == ERROR_SUCCESS }
+    })
+}
+
+/// Deletes a key and everything under it.
+pub fn delete_tree(root: HKEY, path: &str) {
+    let w = wide(path);
+    // SAFETY: NUL-terminated path.
+    unsafe { RegDeleteTreeW(root, w.as_ptr()) };
+}

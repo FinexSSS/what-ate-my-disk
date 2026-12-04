@@ -18,6 +18,7 @@ export interface Settings {
   theme: "system" | "light" | "dark";
   expert: boolean;
   skipDrives: string[];
+  explorerMenu: boolean;
   firstRunDone: boolean;
 }
 

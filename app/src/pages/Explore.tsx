@@ -13,7 +13,11 @@ const KIND_TEXT: Record<string, string> = {
 export default function Explore(p: Shared) {
   const drives = p.overview?.drives ?? [];
   const drive = p.drive ?? drives[0]?.letter;
-  const d = drives.find((x) => x.letter === drive);
+  const isFolder = !!drive && !(drive.length === 2 && drive.endsWith(":"));
+  const [folderReady, setFolderReady] = useState(0);
+  const found = drives.find((x) => x.letter === drive);
+  // A folder opened from File Explorer behaves like a small drive that was just looked through.
+  const d = found ?? (isFolder && drive ? { letter: drive, scannedNow: !p.progress[drive] } : undefined);
   const [view, setView] = useState<FolderView | null>(null);
   const [id, setId] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -27,7 +31,11 @@ export default function Explore(p: Shared) {
     if (!drive || !d?.scannedNow) return;
     setError(null);
     api.folder(drive, id).then(setView).catch((e) => setError(String(e)));
-  }, [drive, id, d?.scannedNow]);
+  }, [drive, id, d?.scannedNow, folderReady]);
+
+  useEffect(() => {
+    if (isFolder && drive && !p.progress[drive]) setFolderReady((n) => n + 1);
+  }, [isFolder, drive, p.progress]);
 
   const scanning = drive ? p.progress[drive] : undefined;
 
@@ -42,6 +50,7 @@ export default function Explore(p: Shared) {
           {drives.map((x) => (
             <button key={x.letter} className="chip" aria-pressed={x.letter === drive} onClick={() => p.setDrive(x.letter)}>{x.letter}</button>
           ))}
+          {isFolder && <button className="chip" aria-pressed="true" title={drive}>{drive!.split("\\").filter(Boolean).pop()}</button>}
         </div>
       </div>
 
@@ -60,7 +69,8 @@ export default function Explore(p: Shared) {
 
       {error && <p className="muted">{error}</p>}
 
-      {d?.scannedNow && !view && <Working text="Opening…" />}
+      {d?.scannedNow && !view && !error && <Working text="Opening…" />}
+      {isFolder && drive && p.progress[drive] && <Working text={`Looking through ${drive}… ${count(p.progress[drive].files, "file")} so far.`} />}
 
       {d?.scannedNow && view && (
         <section className="card stack">

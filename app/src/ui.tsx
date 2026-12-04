@@ -130,7 +130,7 @@ export function Notice({ kind, icon, children }: { kind?: "warn" | "good"; icon?
 /** Used-space line chart from free-space samples. */
 export function UsageChart({ samples }: { samples: { at: number; total: number; free: number }[] }) {
   if (samples.length < 2) return null;
-  const W = 640, H = 170, P = 34;
+  const W = 640, H = 170, P = 56;
   const pts = samples.map((s) => ({ x: s.at, y: s.total - s.free }));
   const x0 = pts[0].x, x1 = pts[pts.length - 1].x;
   const ys = pts.map((p) => p.y);

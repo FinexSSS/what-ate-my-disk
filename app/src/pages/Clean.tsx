@@ -38,7 +38,7 @@ function PlanRow({
         <input type="checkbox" id={id} checked={checked && !blocked} disabled={blocked} onChange={(e) => onCheck(e.target.checked)} />
         <label htmlFor={id} className="stack" style={{ gap: "0.1rem", cursor: blocked ? "default" : "pointer" }}>
           <strong>{item.title}</strong>
-          <span className="muted small">{item.category} · {item.method === "recycle" ? "goes to the Recycle Bin" : item.method === "delete" ? "rebuilds itself" : item.method === "empty-bin" ? "cannot be undone" : "can be rebuilt"}</span>
+          <span className="muted small">{item.category} · {item.method === "recycle" ? "goes to the Recycle Bin" : item.method === "delete" ? (item.group === "safe" ? "rebuilds itself" : "downloads again when needed") : item.method === "empty-bin" ? "cannot be undone" : "can be rebuilt"}</span>
         </label>
         <span className="size-col">{size(item.entries.length ? shown : item.size)}</span>
         <button className="btn small quiet" onClick={onOpen} aria-expanded={open} aria-controls={`${id}-body`} aria-label={`Details about ${item.title}`}>

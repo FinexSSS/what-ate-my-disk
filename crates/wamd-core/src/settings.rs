@@ -27,6 +27,8 @@ pub struct Settings {
     pub expert: bool,
     /// Drives to leave out of daily checks ("D:").
     pub skip_drives: Vec<String>,
+    /// "What's taking space here?" in File Explorer's right-click menu.
+    pub explorer_menu: bool,
     pub first_run_done: bool,
 }
 
@@ -44,6 +46,7 @@ impl Default for Settings {
             theme: "system".into(),
             expert: false,
             skip_drives: Vec::new(),
+            explorer_menu: false,
             first_run_done: false,
         }
     }
@@ -101,4 +104,21 @@ pub fn set_autostart(agent: Option<&std::path::Path>) -> bool {
 
 pub fn autostart_enabled() -> bool {
     crate::reg::Key::open(crate::reg::HKEY_CURRENT_USER, RUN_KEY).is_some_and(|k| k.string(RUN_VALUE).is_some())
+}
+
+const MENU_KEYS: [&str; 2] = [r"Software\Classes\Directory\shell\WhatAteMyDisk", r"Software\Classes\Drive\shell\WhatAteMyDisk"];
+
+/// Adds or removes "What's taking space here?" in File Explorer's right-click menu (for the
+/// current user only; on Windows 11 it appears under "Show more options").
+pub fn set_explorer_menu(app: Option<&std::path::Path>) -> bool {
+    use crate::reg::{HKEY_CURRENT_USER, create_with_strings, delete_tree};
+    for key in MENU_KEYS {
+        delete_tree(HKEY_CURRENT_USER, key);
+    }
+    let Some(exe) = app else { return true };
+    let exe = exe.display().to_string();
+    MENU_KEYS.iter().all(|key| {
+        create_with_strings(HKEY_CURRENT_USER, key, &[("MUIVerb", "What's taking space here?"), ("Icon", &format!("\"{exe}\",0"))])
+            && create_with_strings(HKEY_CURRENT_USER, &format!(r"{key}\command"), &[("", &format!("\"{exe}\" --explore \"%V\""))])
+    })
 }

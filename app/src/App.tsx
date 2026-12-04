@@ -56,8 +56,17 @@ export default function App() {
 
   useEffect(() => {
     reload();
-    api.initialPage().then((p) => p && setPage(p as Page));
-    const offNav = on<string>("navigate", (p) => setPage(p as Page));
+    const navigate = (p: string) => {
+      if (p.startsWith("explore|")) {
+        const target = p.slice("explore|".length);
+        setDrive(target);
+        setPage("explore");
+        setProgress((all) => ({ ...all, [target]: { drive: target, files: 0, bytes: 0, current: "", done: false } }));
+        api.startScan(target);
+      } else setPage(p as Page);
+    };
+    api.initialPage().then((p) => p && navigate(p));
+    const offNav = on<string>("navigate", navigate);
     const offScan = on<ScanProgress>("scan-progress", (p) => {
       setProgress((all) => {
         const next = { ...all };

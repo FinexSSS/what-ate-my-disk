@@ -70,6 +70,16 @@ export default function SettingsPage(p: Shared) {
       </section>
 
       <section className="card">
+        <h2>File Explorer</h2>
+        <Toggle
+          label={`Add "What's taking space here?" to the right-click menu`}
+          help={'Right-click any folder or drive to see what fills it. On Windows 11 it is under "Show more options".'}
+          checked={s.explorerMenu}
+          onChange={(v) => set({ explorerMenu: v })}
+        />
+      </section>
+
+      <section className="card">
         <h2>Look and feel</h2>
         <div className="toggle">
           <span style={{ fontWeight: 600 }}>Text size</span>

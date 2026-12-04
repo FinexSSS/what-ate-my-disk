@@ -250,7 +250,6 @@ fn refresh() {
                     total: d.total,
                     free: d.free,
                     day_change,
-                    is_system: d.is_system,
                 }
             })
             .collect();

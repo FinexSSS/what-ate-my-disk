@@ -15,7 +15,6 @@ pub struct DriveRow {
     pub free: u64,
     /// Change in used space over about the last day.
     pub day_change: Option<i64>,
-    pub is_system: bool,
 }
 
 pub const WIDTH: i32 = 300;

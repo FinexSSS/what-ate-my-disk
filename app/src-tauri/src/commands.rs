@@ -45,7 +45,12 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Sen
     tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
 }
 
+/// The page to open: "--page clean", or "--explore <folder>" from File Explorer's right-click menu
+/// (returned as "explore|<folder>").
 fn page_arg(args: &[String]) -> Option<String> {
+    if let Some(i) = args.iter().position(|a| a == "--explore") {
+        return args.get(i + 1).map(|p| format!("explore|{}", p.trim_end_matches('"')));
+    }
     args.iter().position(|a| a == "--page").and_then(|i| args.get(i + 1)).cloned()
 }
 
@@ -200,10 +205,30 @@ struct ScanProgressEvent {
     done: bool,
 }
 
+/// Looks through a drive ("C:") or, from the Explorer menu, any folder. Only drives are kept in
+/// the history.
 #[tauri::command]
 fn start_scan(app: AppHandle, state: State<'_, AppState>, drive: String) -> Result<(), String> {
     let state = state.inner().clone();
-    let info = drive_info(&drive, &system_drive()).ok_or("That drive is not available.")?;
+    let is_drive = drive.len() == 2 && drive.ends_with(':');
+    let info = if is_drive {
+        drive_info(&drive, &system_drive()).ok_or("That drive is not available.")?
+    } else {
+        let p = PathBuf::from(&drive);
+        if !p.is_absolute() || !p.is_dir() {
+            return Err("That folder is not available.".into());
+        }
+        DriveInfo {
+            letter: drive.clone(),
+            root: drive.clone(),
+            label: String::new(),
+            file_system: String::new(),
+            total: 0,
+            free: 0,
+            kind: "folder".into(),
+            is_system: false,
+        }
+    };
     let progress = Arc::new(Progress::default());
     {
         let mut scans = state.scans.lock().unwrap();
@@ -236,7 +261,7 @@ fn start_scan(app: AppHandle, state: State<'_, AppState>, drive: String) -> Resu
         let tree = scan(Path::new(&info.root), &ScanOptions::interactive(), &progress);
         let cancelled = tree.cancelled;
         if !cancelled {
-            if let Ok(mut store) = Store::open() {
+            if let (true, Ok(mut store)) = (is_drive, Store::open()) {
                 let _ = store.save_scan(&info.letter, info.total, info.free, &tree, "app", is_elevated());
             }
             state.trees.lock().unwrap().insert(info.letter.clone(), Arc::new(tree));
@@ -659,6 +684,7 @@ fn save_settings(settings: Settings) -> Result<(), String> {
     settings.save().map_err(err)?;
     let exe = std::env::current_exe().map_err(err)?;
     set_autostart(if settings.watch { Some(&exe) } else { None });
+    wamd_core::settings::set_explorer_menu(if settings.explorer_menu { Some(&exe) } else { None });
     match agent_window() {
         Some(h) => unsafe {
             windows_sys::Win32::UI::WindowsAndMessaging::PostMessageW(h, wamd_core::MSG_RELOAD_SETTINGS, 0, 0);

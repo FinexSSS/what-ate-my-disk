@@ -58,14 +58,6 @@ pub fn open_app(page: Option<&str>) {
     let _ = cmd.spawn();
 }
 
-/// Opens a Windows settings page or tool by command.
-pub fn open_uri(uri: &str) {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
-    let file = wide(uri);
-    let verb = wide("open");
-    unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
-}
-
 /// True when Windows apps use the light theme.
 pub fn light_theme() -> bool {
     use wamd_core::reg::{HKEY_CURRENT_USER, Key};

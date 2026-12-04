@@ -27,6 +27,7 @@ let settings = {
   theme: "system",
   expert: false,
   skipDrives: [] as string[],
+  explorerMenu: false,
   firstRunDone: true,
 };
 
