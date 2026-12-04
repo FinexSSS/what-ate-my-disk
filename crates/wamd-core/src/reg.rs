@@ -5,7 +5,24 @@ use windows_sys::Win32::System::Registry::*;
 
 use crate::util::{from_wide, wide};
 
-pub use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE};
+/// A registry hive. A safe stand-in for raw HKEY values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hive {
+    CurrentUser,
+    LocalMachine,
+}
+
+pub const HKEY_CURRENT_USER: Hive = Hive::CurrentUser;
+pub const HKEY_LOCAL_MACHINE: Hive = Hive::LocalMachine;
+
+impl Hive {
+    fn raw(self) -> HKEY {
+        match self {
+            Hive::CurrentUser => windows_sys::Win32::System::Registry::HKEY_CURRENT_USER,
+            Hive::LocalMachine => windows_sys::Win32::System::Registry::HKEY_LOCAL_MACHINE,
+        }
+    }
+}
 
 pub struct Key(HKEY);
 
@@ -17,16 +34,20 @@ impl Drop for Key {
 }
 
 impl Key {
-    pub fn open(root: HKEY, path: &str) -> Option<Key> {
-        Self::open_with(root, path, KEY_READ)
+    pub fn open(root: Hive, path: &str) -> Option<Key> {
+        Self::open_raw(root.raw(), path, KEY_READ)
     }
 
     /// Opens the 32-bit view (WOW6432Node) of a machine key.
-    pub fn open_32(root: HKEY, path: &str) -> Option<Key> {
-        Self::open_with(root, path, KEY_READ | KEY_WOW64_32KEY)
+    pub fn open_32(root: Hive, path: &str) -> Option<Key> {
+        Self::open_raw(root.raw(), path, KEY_READ | KEY_WOW64_32KEY)
     }
 
-    pub fn open_with(root: HKEY, path: &str, access: REG_SAM_FLAGS) -> Option<Key> {
+    pub fn open_with(root: Hive, path: &str, access: REG_SAM_FLAGS) -> Option<Key> {
+        Self::open_raw(root.raw(), path, access)
+    }
+
+    fn open_raw(root: HKEY, path: &str, access: REG_SAM_FLAGS) -> Option<Key> {
         let w = wide(path);
         let mut h: HKEY = std::ptr::null_mut();
         // SAFETY: NUL-terminated path; the key is closed by Drop.
@@ -36,7 +57,7 @@ impl Key {
 
     /// Opens a subkey of this key for reading.
     pub fn open_sub(&self, sub: &str) -> Option<Key> {
-        Self::open_with(self.0, sub, KEY_READ)
+        Self::open_raw(self.0, sub, KEY_READ)
     }
 
     pub fn subkeys(&self) -> Vec<String> {
@@ -92,7 +113,7 @@ impl Key {
 }
 
 /// Writes a string value (the key must exist and be writable).
-pub fn set_string(root: HKEY, path: &str, name: &str, value: &str) -> bool {
+pub fn set_string(root: Hive, path: &str, name: &str, value: &str) -> bool {
     let Some(k) = Key::open_with(root, path, KEY_SET_VALUE) else { return false };
     let n = wide(name);
     let v = wide(value);
@@ -100,7 +121,7 @@ pub fn set_string(root: HKEY, path: &str, name: &str, value: &str) -> bool {
     unsafe { RegSetValueExW(k.0, n.as_ptr(), 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32) == ERROR_SUCCESS }
 }
 
-pub fn set_dword(root: HKEY, path: &str, name: &str, value: u32) -> bool {
+pub fn set_dword(root: Hive, path: &str, name: &str, value: u32) -> bool {
     let Some(k) = Key::open_with(root, path, KEY_SET_VALUE | KEY_WOW64_64KEY) else { return false };
     let n = wide(name);
     let v = value.to_le_bytes();
@@ -108,7 +129,7 @@ pub fn set_dword(root: HKEY, path: &str, name: &str, value: u32) -> bool {
     unsafe { RegSetValueExW(k.0, n.as_ptr(), 0, REG_DWORD, v.as_ptr(), 4) == ERROR_SUCCESS }
 }
 
-pub fn delete_value(root: HKEY, path: &str, name: &str) -> bool {
+pub fn delete_value(root: Hive, path: &str, name: &str) -> bool {
     let Some(k) = Key::open_with(root, path, KEY_SET_VALUE | KEY_WOW64_64KEY) else { return false };
     let n = wide(name);
     // SAFETY: NUL-terminated value name.
@@ -128,12 +149,12 @@ pub fn expand_env(s: &str) -> String {
 }
 
 /// Creates (or opens) a key and writes string values into it; an empty name is the default value.
-pub fn create_with_strings(root: HKEY, path: &str, values: &[(&str, &str)]) -> bool {
+pub fn create_with_strings(root: Hive, path: &str, values: &[(&str, &str)]) -> bool {
     let w = wide(path);
     let mut h: HKEY = std::ptr::null_mut();
     // SAFETY: NUL-terminated path; the key is closed by Key's Drop.
     let rc = unsafe {
-        RegCreateKeyExW(root, w.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, std::ptr::null_mut())
+        RegCreateKeyExW(root.raw(), w.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, std::ptr::null_mut())
     };
     if rc != ERROR_SUCCESS {
         return false;
@@ -149,8 +170,8 @@ pub fn create_with_strings(root: HKEY, path: &str, values: &[(&str, &str)]) -> b
 }
 
 /// Deletes a key and everything under it.
-pub fn delete_tree(root: HKEY, path: &str) {
+pub fn delete_tree(root: Hive, path: &str) {
     let w = wide(path);
     // SAFETY: NUL-terminated path.
-    unsafe { RegDeleteTreeW(root, w.as_ptr()) };
+    unsafe { RegDeleteTreeW(root.raw(), w.as_ptr()) };
 }

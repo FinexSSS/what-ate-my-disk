@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Shared } from "../App";
 import type { DriveView } from "../api";
 import { CATEGORY_COLORS, count, longDate, photos, signed, size, when } from "../format";
@@ -112,6 +113,38 @@ function Welcome({ p }: { p: Shared }) {
   );
 }
 
+/** A plain summary to paste to someone who helps you. No file or folder names are included. */
+function summary(drives: DriveView[]): string {
+  const lines = ["What Ate My Disk — summary", ""];
+  for (const d of drives.filter((x) => x.kind === "fixed")) {
+    lines.push(`${d.letter}${d.isSystem ? " (Windows)" : ""}: ${size(d.free)} free of ${size(d.total)}`);
+    if (d.dayChange != null) lines.push(`  Change since yesterday: ${signed(d.dayChange)}`);
+    if (d.weekChange != null) lines.push(`  Change over a week: ${signed(d.weekChange)}`);
+    for (const c of d.categories.slice(0, 8)) lines.push(`  ${c.label}: ${size(c.size)}`);
+    if (d.hidden != null) lines.push(`  Kept private by Windows: ${size(d.hidden)}`);
+    if (d.lastScan) lines.push(`  Last checked: ${when(d.lastScan.finished)}`);
+    lines.push("");
+  }
+  return lines.join("\r\n");
+}
+
+function CopySummary({ drives }: { drives: DriveView[] }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      className="btn quiet"
+      onClick={async () => {
+        await navigator.clipboard.writeText(summary(drives));
+        setDone(true);
+        setTimeout(() => setDone(false), 2500);
+      }}
+      title="Copies sizes only, no file names, so you can paste it to someone helping you"
+    >
+      <Icon name={done ? "check" : "copy"} size={18} /> {done ? "Copied" : "Copy a summary for a helper"}
+    </button>
+  );
+}
+
 export default function Home(p: Shared) {
   const o = p.overview;
   if (!o) return <div className="page"><Working text="Opening…" /></div>;
@@ -127,6 +160,7 @@ export default function Home(p: Shared) {
           <h1>Your drives</h1>
           <p>{o.lastCheck ? `Last checked ${when(o.lastCheck)}.` : "Not checked yet."}</p>
         </div>
+        {o.lastCheck && <CopySummary drives={o.drives} />}
       </div>
 
       {neverChecked && !o.settings.firstRunDone ? <Welcome p={p} /> : sys && <MainDrive d={sys} p={p} />}
