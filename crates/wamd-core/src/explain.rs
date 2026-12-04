@@ -293,6 +293,13 @@ impl Labeler {
         if let Some(found) = known_label(&segs, &orig) {
             return found;
         }
+        let last = orig.last().copied().unwrap_or_default();
+        if last.len() > 2 && last.starts_with('%') && last.ends_with('%') {
+            return (
+                format!("Misplaced folder {last}"),
+                "An app made this by mistake: it used the name of a setting instead of the real folder. Look inside to see which app, before removing anything.".into(),
+            );
+        }
         if segs.iter().any(|s| *s == "node_modules") {
             return ("Project packages (node_modules)".into(), "Packages a JavaScript project downloaded. npm install brings them back.".into());
         }

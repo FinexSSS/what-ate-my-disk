@@ -67,6 +67,13 @@ pub fn run(args: &[String]) {
                 let _ = app.emit("navigate", p);
             }
         }))
+        .on_window_event(|window, event| {
+            // Closing the window ends the program, so nothing heavy stays in memory; the small
+            // background agent is a separate process.
+            if let tauri::WindowEvent::CloseRequested { .. } | tauri::WindowEvent::Destroyed = event {
+                window.app_handle().exit(0);
+            }
+        })
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             initial_page,
@@ -613,10 +620,15 @@ async fn apps(state: State<'_, AppState>) -> Result<Vec<AppView>, String> {
         *state.facts.lock().unwrap() = None;
         let f = facts(&state);
         let trees = state.trees.lock().unwrap().clone();
+        // A folder shared by several apps (Edge's runtime, for example) is not one app's size.
+        let mut shared: HashMap<String, usize> = HashMap::new();
+        for a in f.apps.iter().filter(|a| !a.install_location.is_empty()) {
+            *shared.entry(a.install_location.to_lowercase()).or_default() += 1;
+        }
         Ok(f.apps
             .iter()
             .map(|a| {
-                let measured = (!a.install_location.is_empty())
+                let measured = (!a.install_location.is_empty() && shared.get(&a.install_location.to_lowercase()) == Some(&1))
                     .then(|| {
                         let letter = a.install_location.get(..2)?.to_uppercase();
                         let t = trees.get(&letter)?;

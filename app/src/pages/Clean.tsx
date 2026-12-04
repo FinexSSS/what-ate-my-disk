@@ -5,7 +5,7 @@ import { age, count, size } from "../format";
 import { Icon, Modal, Notice, Working } from "../ui";
 
 const METHOD_TEXT: Record<string, string> = {
-  delete: "Removed. Rebuilt automatically when needed.",
+  delete: "Removed. Nothing you need is lost.",
   recycle: "Moved to the Recycle Bin. You can restore it from there.",
   "empty-bin": "Removed for good from the Recycle Bin.",
   "delete-project": "Removed for good. Rebuilt with npm install or cargo build.",
@@ -38,9 +38,9 @@ function PlanRow({
         <input type="checkbox" id={id} checked={checked && !blocked} disabled={blocked} onChange={(e) => onCheck(e.target.checked)} />
         <label htmlFor={id} className="stack" style={{ gap: "0.1rem", cursor: blocked ? "default" : "pointer" }}>
           <strong>{item.title}</strong>
-          <span className="muted small">{item.category} · {item.method === "recycle" ? "goes to the Recycle Bin" : item.method === "delete" ? (item.group === "safe" ? "rebuilds itself" : "downloads again when needed") : item.method === "empty-bin" ? "cannot be undone" : "can be rebuilt"}</span>
+          <span className="muted small">{item.category} · {item.method === "recycle" ? "goes to the Recycle Bin" : item.method === "delete" ? (item.group === "safe" ? "safe to remove" : "downloads again when needed") : item.method === "empty-bin" ? "cannot be undone" : "can be rebuilt"}</span>
         </label>
-        <span className="size-col">{size(item.entries.length ? shown : item.size)}</span>
+        <span className="size-col">{item.entries.length && shown > 0 ? size(shown) : item.entries.length ? `up to ${size(item.size)}` : size(item.size)}</span>
         <button className="btn small quiet" onClick={onOpen} aria-expanded={open} aria-controls={`${id}-body`} aria-label={`Details about ${item.title}`}>
           <span style={{ display: "inline-flex", transform: open ? "rotate(90deg)" : "none", transition: "transform .15s" }}><Icon name="chevron" size={18} /></span>
         </button>
@@ -325,7 +325,7 @@ export default function Clean(p: Shared) {
         <section className="card" aria-labelledby="safe-h">
           <div className="row spread" style={{ marginBottom: "0.25rem" }}>
             <h2 id="safe-h">Safe to clean</h2>
-            <span className="tag good"><Icon name="check" size={14} /> Rebuilds itself</span>
+            <span className="tag good"><Icon name="check" size={14} /> Safe</span>
           </div>
           <p className="muted small" style={{ marginBottom: "0.4rem" }}>Caches and temporary files that apps and Windows make again when they need them. Your files, passwords and settings are not touched.</p>
           {safe.length ? safe.map(row) : <p className="muted">Nothing here right now.</p>}

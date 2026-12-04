@@ -110,7 +110,7 @@ unsafe fn run(scan_now: bool) {
         register(AGENT_WINDOW_CLASS, Some(main_proc), false);
         register(WIDGET_CLASS, Some(widget_proc), true);
         let class = wide(AGENT_WINDOW_CLASS);
-        let title = wide("What Ate My Disk");
+        let title = wide("What Ate My Disk background");
         let main = CreateWindowExW(
             0,
             class.as_ptr(),

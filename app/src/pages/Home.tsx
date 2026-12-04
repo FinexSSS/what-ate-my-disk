@@ -20,10 +20,10 @@ function ScanLine({ d, p }: { d: DriveView; p: Shared }) {
 function MainDrive({ d, p }: { d: DriveView; p: Shared }) {
   const used = d.total - d.free;
   const low = d.free < d.total * 0.1;
-  const known = d.categories.reduce((a, c) => a + c.size, 0);
-  const parts = [...d.categories.slice(0, 7)];
-  const rest = d.categories.slice(7).reduce((a, c) => a + c.size, 0);
-  if (rest > 0) parts.push({ id: "other", label: "Other", size: rest });
+  const top = d.categories.filter((c) => c.id !== "other").slice(0, 7);
+  const rest = d.categories.filter((c) => !top.includes(c)).reduce((a, c) => a + c.size, 0);
+  const parts = rest > 0 ? [...top, { id: "other", label: "Other files", size: rest }] : top;
+  const hidden = d.hidden ?? 0;
   return (
     <section className="card stack loose" aria-labelledby={`drive-${d.letter}`}>
       <div className="row spread wrap">
@@ -46,7 +46,7 @@ function MainDrive({ d, p }: { d: DriveView; p: Shared }) {
       </div>
       {d.categories.length > 0 ? (
         <>
-          <CategoryBar parts={[...parts, { id: "free-hidden", label: "Hidden or not counted", size: Math.max(0, used - known) }]} total={d.total} />
+          <CategoryBar parts={[...parts, { id: "free-hidden", label: "Hidden by Windows", size: hidden }]} total={d.total} />
           <div className="legend">
             {parts.map((c) => (
               <div className="legend-item" key={c.id}>
@@ -55,11 +55,11 @@ function MainDrive({ d, p }: { d: DriveView; p: Shared }) {
                 <span className="size">{size(c.size)}</span>
               </div>
             ))}
-            {used - known > 1024 ** 3 && (
+            {hidden > 256 * 1024 ** 2 && (
               <div className="legend-item">
                 <span className="swatch" style={{ background: "var(--border)" }} />
                 <span>Hidden by Windows</span>
-                <span className="size">{size(used - known)}</span>
+                <span className="size">{size(hidden)}</span>
               </div>
             )}
           </div>

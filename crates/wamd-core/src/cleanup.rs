@@ -116,7 +116,7 @@ pub fn plan(facts: &Facts, trees: &[&ScanTree]) -> Vec<PlanItem> {
                 description: text.description,
                 impact: text.impact,
                 restore: if safe {
-                    "Nothing to restore: it is rebuilt automatically when needed.".into()
+                    "Nothing you need is lost. Caches are rebuilt automatically when needed.".into()
                 } else {
                     "It is downloaded or rebuilt again when the app needs it, which can take a little time.".into()
                 },
