@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, on, type Overview, type ScanProgress, type Settings } from "./api";
-import { when } from "./format";
-import { Icon, Logo } from "./ui";
+import { size, when } from "./format";
+import { Icon, Logo, UsageBar } from "./ui";
 import Home from "./pages/Home";
 import WhatGrew from "./pages/WhatGrew";
 import Clean from "./pages/Clean";
@@ -31,6 +31,9 @@ export interface Shared {
   drive: string | null;
   setDrive: (d: string) => void;
   saveSettings: (s: Settings) => Promise<void>;
+  /** Space the safe, preselected caches would free (null until it has been worked out). */
+  safeTotal: number | null;
+  setSafeTotal: (n: number) => void;
 }
 
 function applyLook(s: Settings | undefined) {
@@ -45,6 +48,7 @@ export default function App() {
   const [overview, setOverview] = useState<Overview | null>(null);
   const [progress, setProgress] = useState<Record<string, ScanProgress>>({});
   const [drive, setDrive] = useState<string | null>(null);
+  const [safeTotal, setSafeTotal] = useState<number | null>(null);
 
   const reload = useCallback(() => {
     api.overview().then((o) => {
@@ -104,8 +108,9 @@ export default function App() {
     await api.saveSettings(s);
   }, []);
 
-  const shared: Shared = { overview, reload, go, progress, scan, drive, setDrive, saveSettings };
+  const shared: Shared = { overview, reload, go, progress, scan, drive, setDrive, saveSettings, safeTotal, setSafeTotal };
   const scanning = Object.keys(progress).length > 0;
+  const sysDrive = overview?.drives.find((d) => d.isSystem);
 
   return (
     <div className="layout">
@@ -120,6 +125,12 @@ export default function App() {
             <span>{n.label}</span>
           </button>
         ))}
+        {sysDrive && (
+          <div className="side-drive" aria-label={`${sysDrive.letter} ${size(sysDrive.free)} free of ${size(sysDrive.total)}`}>
+            <span><strong>{sysDrive.letter}</strong> {size(sysDrive.free)} free</span>
+            <UsageBar used={sysDrive.total - sysDrive.free} total={sysDrive.total} warn={sysDrive.free < sysDrive.total * 0.1} />
+          </div>
+        )}
         <div className="sidebar-foot">
           {scanning ? "Looking through your drives…" : overview?.lastCheck ? `Last checked ${when(overview.lastCheck)}` : "Not checked yet"}
         </div>

@@ -81,6 +81,7 @@ pub fn run(args: &[String]) {
             start_scan,
             cancel_scan,
             folder,
+            largest_files,
             timeline,
             cleanup_plan,
             run_cleanup,
@@ -130,6 +131,8 @@ struct DriveView {
     #[serde(flatten)]
     info: DriveInfo,
     last_scan: Option<ScanRow>,
+    /// The check before the last one (at least five minutes older).
+    prev_scan: Option<ScanRow>,
     categories: Vec<CategoryView>,
     day_change: Option<i64>,
     week_change: Option<i64>,
@@ -167,7 +170,9 @@ async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {
         let mut drives = Vec::new();
         for d in list_drives() {
             let _ = store.add_sample(&d.letter, d.total, d.free);
-            let last = store.scans(&d.letter, 1).map_err(err)?.into_iter().next();
+            let recent = store.scans(&d.letter, 10).map_err(err)?;
+            let last = recent.first().cloned();
+            let prev = last.as_ref().and_then(|l| recent.iter().find(|s| l.finished - s.finished >= 300).cloned());
             let categories = last
                 .as_ref()
                 .and_then(|s| store.categories(s.id).ok())
@@ -187,6 +192,7 @@ async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {
                 scanned_now: trees.contains_key(&d.letter),
                 scanning: running.contains_key(&d.letter),
                 categories,
+                prev_scan: prev,
                 last_scan: last,
                 info: d,
             });
@@ -389,6 +395,35 @@ async fn folder(state: State<'_, AppState>, drive: String, id: Option<u32>) -> R
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct BigFile {
+    path: String,
+    size: u64,
+    modified: i64,
+    label: String,
+    place: String,
+}
+
+/// The largest files found on a drive in this session.
+#[tauri::command]
+fn largest_files(state: State<'_, AppState>, drive: String) -> Result<Vec<BigFile>, String> {
+    let tree = state.trees.lock().unwrap().get(&drive).cloned().ok_or("Check this drive first.")?;
+    let labels = Labeler::new(&facts(state.inner()).apps);
+    Ok(tree
+        .top_files
+        .iter()
+        .take(150)
+        .map(|(path, f)| BigFile {
+            path: path.clone(),
+            size: f.alloc,
+            modified: f.modified,
+            label: labels.describe_file(path).0,
+            place: labels.place_of(path),
+        })
+        .collect())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Timeline {
     scans: Vec<ScanRow>,
     comparisons: Vec<Comparison>,
@@ -406,7 +441,8 @@ async fn timeline(state: State<'_, AppState>, drive: String) -> Result<Timeline,
         let mut newer: Option<&ScanRow> = None;
         for s in &scans {
             if let Some(n) = newer {
-                if n.finished - s.finished >= 3600 {
+                // Checks a few minutes apart are compared too, so a cleanup shows up right away.
+                if n.finished - s.finished >= 300 {
                     if let Ok(c) = compare(&store, s, n, &labels) {
                         comparisons.push(c);
                     }
@@ -474,7 +510,12 @@ struct RunResult {
 }
 
 fn log(store: &Store, item: &str, label: &str, method: &str, out: &Outcome) {
-    let detail = out.stopped.clone().unwrap_or_else(|| out.notes.first().cloned().unwrap_or_default());
+    // A plain summary for History; the full notes are in cleanup-log.jsonl.
+    let detail = out.stopped.clone().unwrap_or_else(|| match (out.skipped, out.failed) {
+        (0, 0) => String::new(),
+        (s, 0) => format!("{s} files were in use or protected and were left alone."),
+        (s, f) => format!("{s} files were left alone and {f} could not be changed."),
+    });
     let _ = store.log_cleanup(&CleanupRecord {
         id: 0,
         at: now_unix(),

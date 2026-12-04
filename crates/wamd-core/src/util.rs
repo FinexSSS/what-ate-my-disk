@@ -224,6 +224,13 @@ pub fn user_busy() -> bool {
     !(state == 5 || state == 7)
 }
 
+/// Lowers the current thread's CPU, disk and memory priority (for background work).
+pub fn background_thread() {
+    use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN};
+    // SAFETY: changes only this thread's priority.
+    unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+}
+
 /// Whether this process runs with administrator rights.
 pub fn is_elevated() -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};

@@ -25,6 +25,12 @@ export default function SettingsPage(p: Shared) {
       <section className="card">
         <h2>Watching your drives</h2>
         <Toggle label="Check my drives once a day" help="A quiet look when you are not using the PC, on mains power. Starts with Windows." checked={s.watch} onChange={(v) => set({ watch: v })} />
+        <Toggle
+          label="Clean safe caches automatically once a week"
+          help={s.watch ? "Only the caches that rebuild themselves, the same ones ticked for you on Make space. Apps that are open are skipped. Everything is listed in History." : "Turn on the daily check first."}
+          checked={s.autoClean && s.watch}
+          onChange={(v) => s.watch && set({ autoClean: v })}
+        />
         <Toggle label="Notifications" help="At most one a day: when a drive grows fast, a file grows out of control, or a drive is nearly full." checked={s.notifications} onChange={(v) => set({ notifications: v })} />
         <div className="toggle">
           <span className="stack" style={{ gap: "0.15rem" }}>

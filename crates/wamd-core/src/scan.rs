@@ -2,8 +2,8 @@
 //!
 //! It lists each folder with GetFileInformationByHandleEx, which returns sizes, attributes and
 //! file IDs without opening any file. Links and junctions are never followed, cloud-only files are
-//! never opened (so nothing is downloaded), and hard links under the Windows folder are counted
-//! once. No administrator rights are needed; folders Windows keeps private are reported as
+//! never opened (so nothing is downloaded), and a file with several hard links (common in the
+//! Windows folder and in developer tools such as pnpm) is counted once. No administrator rights are needed; folders Windows keeps private are reported as
 //! "could not look inside".
 
 use std::cell::RefCell;
@@ -220,14 +220,12 @@ pub fn scan(root: &Path, opts: &ScanOptions, progress: &Progress) -> ScanTree {
         let s = root.to_string_lossy().to_string();
         if s.len() == 2 && s.ends_with(':') { format!("{s}\\") } else { s }
     };
-    let windows_key = path_key(&crate::util::system_root().to_string_lossy());
     let ctx = Ctx {
         opts: opts.clone(),
         progress,
         seen: (0..16).map(|_| Mutex::new(HashSet::new())).collect(),
         top: Mutex::new(BinaryHeap::new()),
         top_floor: AtomicU64::new(0),
-        windows_key,
     };
     let background = opts.background;
     let mut builder = rayon::ThreadPoolBuilder::new().num_threads(opts.threads);
@@ -235,14 +233,14 @@ pub fn scan(root: &Path, opts: &ScanOptions, progress: &Progress) -> ScanTree {
         builder = builder.start_handler(|_| set_background_priority());
     }
     let built = match builder.build() {
-        Ok(pool) => pool.install(|| build(&ctx, root_str.clone(), String::new(), 0, false)),
-        Err(_) => build(&ctx, root_str.clone(), String::new(), 0, false),
+        Ok(pool) => pool.install(|| build(&ctx, root_str.clone(), String::new(), 0)),
+        Err(_) => build(&ctx, root_str.clone(), String::new(), 0),
     };
     let mut nodes = Vec::new();
     flatten(built, NO_PARENT, &mut nodes);
     let mut top: Vec<(String, FileItem)> =
         ctx.top.into_inner().unwrap_or_default().into_iter().map(|Reverse(t)| (t.path, t.item)).collect();
-    top.sort_by(|a, b| b.1.alloc.cmp(&a.1.alloc));
+    top.sort_by_key(|t| Reverse(t.1.alloc));
     ScanTree {
         root: root_str,
         nodes,
@@ -284,17 +282,18 @@ impl Ord for TopEntry {
 struct Ctx<'a> {
     opts: ScanOptions,
     progress: &'a Progress,
-    seen: Vec<Mutex<HashSet<u128>>>,
+    /// Folded 64-bit file IDs seen so far (8 bytes each keeps memory modest on big drives).
+    seen: Vec<Mutex<HashSet<u64>>>,
     top: Mutex<BinaryHeap<Reverse<TopEntry>>>,
     top_floor: AtomicU64,
-    windows_key: String,
 }
 
 impl Ctx<'_> {
     /// False when this hard link was already counted.
     fn first_sighting(&self, id: u128) -> bool {
-        let shard = (id as usize ^ (id >> 64) as usize) % self.seen.len();
-        self.seen[shard].lock().map(|mut s| s.insert(id)).unwrap_or(true)
+        let key = id as u64 ^ (id >> 64) as u64;
+        let shard = (key % self.seen.len() as u64) as usize;
+        self.seen[shard].lock().map(|mut s| s.insert(key)).unwrap_or(true)
     }
 
     fn offer_top(&self, dir: &str, item: &FileItem) {
@@ -351,11 +350,10 @@ fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('\\') { format!("{dir}{name}") } else { format!("{dir}\\{name}") }
 }
 
-fn build(ctx: &Ctx, path: String, name: String, depth: u32, dedupe_parent: bool) -> Built {
+fn build(ctx: &Ctx, path: String, name: String, depth: u32) -> Built {
     if ctx.progress.cancel.load(Ordering::Relaxed) {
         return Built::new(name, 0);
     }
-    let dedupe = dedupe_parent || path_key(&path) == ctx.windows_key;
     let entries = match read_dir(Path::new(&path)) {
         Ok(e) => e,
         Err(_) => {
@@ -365,11 +363,10 @@ fn build(ctx: &Ctx, path: String, name: String, depth: u32, dedupe_parent: bool)
         }
     };
     let dirs_done = ctx.progress.dirs.fetch_add(1, Ordering::Relaxed);
-    if dirs_done % 256 == 0 {
-        if let Ok(mut cur) = ctx.progress.current.lock() {
+    if dirs_done.is_multiple_of(256)
+        && let Ok(mut cur) = ctx.progress.current.lock() {
             cur.clone_from(&path);
         }
-    }
 
     let mut b = Built::new(name, 0);
     let mut subdirs = Vec::new();
@@ -387,13 +384,11 @@ fn build(ctx: &Ctx, path: String, name: String, depth: u32, dedupe_parent: bool)
             continue;
         }
         let (mut alloc, mut size) = (e.alloc, e.size);
-        if dedupe {
-            if let Some(id) = e.id {
-                if !ctx.first_sighting(id) {
-                    alloc = 0;
-                    size = 0;
-                }
-            }
+        if let Some(id) = e.id
+            && !ctx.first_sighting(id)
+        {
+            alloc = 0;
+            size = 0;
         }
         if e.attrs & CLOUD_ATTRS != 0 {
             b.flags |= FLAG_CLOUD;
@@ -419,7 +414,7 @@ fn build(ctx: &Ctx, path: String, name: String, depth: u32, dedupe_parent: bool)
     ctx.progress.bytes.fetch_add(bytes, Ordering::Relaxed);
 
     let kids: Vec<Built> =
-        subdirs.into_par_iter().map(|n| build(ctx, join(&path, &n), n, depth + 1, dedupe)).collect();
+        subdirs.into_par_iter().map(|n| build(ctx, join(&path, &n), n, depth + 1)).collect();
     for k in kids {
         b.alloc += k.alloc;
         b.size += k.size;
@@ -440,7 +435,7 @@ fn build(ctx: &Ctx, path: String, name: String, depth: u32, dedupe_parent: bool)
 }
 
 fn trim_top(top: &mut Vec<FileItem>, keep: usize) {
-    top.sort_by(|a, c| c.alloc.cmp(&a.alloc));
+    top.sort_by_key(|f| Reverse(f.alloc));
     top.truncate(keep);
 }
 
@@ -590,7 +585,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scans_a_folder_and_counts_hard_links_once_only_under_windows() {
+    fn scans_a_folder_and_counts_hard_links_once() {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a");
         std::fs::create_dir(&a).unwrap();
@@ -600,8 +595,8 @@ mod tests {
         let progress = Progress::default();
         let tree = scan(dir.path(), &ScanOptions::interactive(), &progress);
         assert_eq!(tree.total_files(), 3);
-        // Outside the Windows folder every link is counted, like Explorer does.
-        assert!(tree.nodes[0].size >= 700_000);
+        // The two names of one.bin share their data, so it is counted once.
+        assert_eq!(tree.nodes[0].size, 400_000);
         let a_id = tree.find(&a.to_string_lossy()).unwrap();
         assert_eq!(tree.nodes[a_id as usize].files, 1);
         assert_eq!(tree.path_of(a_id).to_lowercase(), a.to_string_lossy().to_lowercase());

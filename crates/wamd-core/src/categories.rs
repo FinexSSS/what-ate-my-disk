@@ -107,7 +107,7 @@ impl Classifier {
             }
             _ => {}
         }
-        if segs.iter().any(|s| *s == "steamapps") {
+        if segs.contains(&"steamapps") {
             return Class::Is("games");
         }
         if segs.len() == 1 && (s0 == "steam" || s0 == "epic games") {
@@ -151,6 +151,6 @@ pub fn category_totals(tree: &ScanTree) -> Vec<(&'static str, u64)> {
         }
     }
     totals.retain(|t| t.1 > 0);
-    totals.sort_by(|a, b| b.1.cmp(&a.1));
+    totals.sort_by_key(|t| std::cmp::Reverse(t.1));
     totals
 }

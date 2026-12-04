@@ -11,6 +11,8 @@ const METHOD: Record<string, string> = {
   "delete-project": "Removed project build folders",
   windows: "Cleaned with Windows' own tool",
   app: "Removed an app",
+  auto: "Cleaned automatically (weekly safe clean)",
+  "online-only": "Made online-only in OneDrive",
 };
 
 export default function History(_: Shared) {

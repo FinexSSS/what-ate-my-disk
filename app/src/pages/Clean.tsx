@@ -9,6 +9,7 @@ const METHOD_TEXT: Record<string, string> = {
   recycle: "Moved to the Recycle Bin. You can restore it from there.",
   "empty-bin": "Removed for good from the Recycle Bin.",
   "delete-project": "Removed for good. Rebuilt with npm install or cargo build.",
+  "online-only": "Kept in OneDrive only. Opens again with a download.",
 };
 
 function itemSize(item: PlanItem, picked: Set<string> | undefined): number {
@@ -38,7 +39,7 @@ function PlanRow({
         <input type="checkbox" id={id} checked={checked && !blocked} disabled={blocked} onChange={(e) => onCheck(e.target.checked)} />
         <label htmlFor={id} className="stack" style={{ gap: "0.1rem", cursor: blocked ? "default" : "pointer" }}>
           <strong>{item.title}</strong>
-          <span className="muted small">{item.category} · {item.method === "recycle" ? "goes to the Recycle Bin" : item.method === "delete" ? (item.group === "safe" ? "safe to remove" : "downloads again when needed") : item.method === "empty-bin" ? "cannot be undone" : "can be rebuilt"}</span>
+          <span className="muted small">{item.category} · {item.method === "recycle" ? "goes to the Recycle Bin" : item.method === "delete" ? (item.group === "safe" ? "safe to remove" : "comes back when needed") : item.method === "empty-bin" ? "cannot be undone" : item.method === "online-only" ? "stays in OneDrive" : "can be rebuilt"}</span>
         </label>
         <span className="size-col">{item.entries.length && shown > 0 ? size(shown) : item.entries.length ? `up to ${size(item.size)}` : size(item.size)}</span>
         <button className="btn small quiet" onClick={onOpen} aria-expanded={open} aria-controls={`${id}-body`} aria-label={`Details about ${item.title}`}>
@@ -223,10 +224,12 @@ export default function Clean(p: Shared) {
     setPlan(null);
     api.cleanupPlan().then((pl) => {
       setPlan(pl);
+      p.setSafeTotal(pl.items.filter((i) => i.group === "safe" && i.selected && i.needsClose.length === 0).reduce((a, i) => a + i.size, 0));
       setChecked(Object.fromEntries(pl.items.map((i) => [i.id, i.selected])));
       setPicked(Object.fromEntries(pl.items.map((i) => [i.id, new Set(i.entries.filter((e) => e.selected).map((e) => e.path))])));
     });
   };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(load, []);
   useEffect(() => on<[number, number, string]>("cleanup-progress", ([i, n, t]) => setRunning(`Working on ${i + 1} of ${n}: ${t}`)), []);
 
@@ -237,7 +240,7 @@ export default function Clean(p: Shared) {
   const chosenSize = chosen.reduce((a, i) => a + itemSize(i, picked[i.id]), 0);
   const safe = plan?.items.filter((i) => i.group === "safe") ?? [];
   const check = plan?.items.filter((i) => i.group === "check") ?? [];
-  const safeSize = safe.filter((i) => i.needsClose.length === 0).reduce((a, i) => a + i.size, 0);
+  const safeSize = chosen.filter((i) => i.group === "safe").reduce((a, i) => a + i.size, 0);
 
   const run = async () => {
     setConfirm(false);
@@ -297,10 +300,10 @@ export default function Clean(p: Shared) {
         <button className="btn quiet" onClick={load}>Look again</button>
       </div>
 
-      {!plan && <section className="card"><Working text="Looking at what this PC has that can go…" /></section>}
+      {!plan && <section className="card"><Working text="Looking at what this PC has that can go… this takes about 10 seconds." /></section>}
 
       {plan && (
-        <section className="card accent row spread wrap">
+        <section className="card accent row spread wrap sticky-summary">
           <div className="stack" style={{ gap: "0.2rem" }}>
             <span className="label-caps">Ready to clean</span>
             <span className="big-number">{size(chosenSize)}</span>

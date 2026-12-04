@@ -263,12 +263,11 @@ fn refresh() {
         }
     }
     update_tray_tip();
-    if let Some(w) = with_app(|a| a.widget) {
-        if !w.is_null() {
+    if let Some(w) = with_app(|a| a.widget)
+        && !w.is_null() {
             resize_widget(w);
             unsafe { InvalidateRect(w, std::ptr::null(), 0) };
         }
-    }
 }
 
 fn start_scan(forced: bool) {
@@ -287,7 +286,9 @@ fn start_scan(forced: bool) {
     let Some((main, settings, slot)) = go else { return };
     update_tray_tip();
     std::thread::spawn(move || {
-        let notices = watch::daily_check(&settings);
+        wamd_core::util::background_thread();
+        let mut notices = watch::daily_check(&settings);
+        notices.extend(watch::auto_clean(&settings));
         if let Ok(mut s) = slot.lock() {
             *s = Some(notices);
         }
@@ -303,7 +304,7 @@ fn scan_finished() {
     .unwrap_or_default();
     refresh();
     // One notice at most; the most useful first.
-    let order = ["runaway", "growth", "forecast"];
+    let order = ["runaway", "growth", "forecast", "autoclean"];
     let best = order.iter().find_map(|k| notices.iter().find(|n| n.kind == *k));
     if let Some(n) = best {
         let ok = with_app(|a| a.store.as_ref().is_some_and(|s| watch::allowed(s, &a.settings, n))).unwrap_or(false);

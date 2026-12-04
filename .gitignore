@@ -3,3 +3,4 @@ node_modules/
 /app/dist
 /app/src-tauri/gen
 *.log
+app/src-tauri/tauri.debug.conf.json

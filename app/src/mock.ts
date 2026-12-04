@@ -28,6 +28,7 @@ let settings = {
   expert: false,
   skipDrives: [] as string[],
   explorerMenu: false,
+  autoClean: false,
   firstRunDone: true,
 };
 
@@ -45,6 +46,7 @@ const overview = () => ({
     {
       letter: "C:", root: "C:\\", label: "", fileSystem: "NTFS", total: 237 * GB, free: 41.3 * GB, kind: "fixed", isSystem: true,
       lastScan: scan(12, "C:", 3 * 3600, 237 * GB, 41.3 * GB),
+      prevScan: scan(11, "C:", 27 * 3600, 237 * GB, 43.7 * GB),
       categories: [
         { id: "windows", label: "Windows", size: 38.2 * GB },
         { id: "apps", label: "Apps", size: 34.6 * GB },
@@ -63,6 +65,7 @@ const overview = () => ({
     {
       letter: "D:", root: "D:\\", label: "Data", fileSystem: "NTFS", total: 931 * GB, free: 512 * GB, kind: "fixed", isSystem: false,
       lastScan: scan(13, "D:", 3 * 3600, 931 * GB, 512 * GB),
+      prevScan: null,
       categories: [{ id: "other", label: "Other files", size: 380 * GB }, { id: "videos", label: "Videos", size: 39 * GB }],
       dayChange: 0, weekChange: 12 * GB, forecast: null, hidden: 1 * GB, scannedNow: false, scanning: false,
     },
@@ -165,6 +168,7 @@ export async function answer(cmd: string, args?: Record<string, unknown>): Promi
     case "system_action": return { ok: true, message: "Done. A restore point was made first.", freed: 1.6 * GB };
     case "find_duplicates": return [{ size: 24 * MB, alloc: 24 * MB, files: [{ path: "C:\\Users\\Ann\\Pictures\\IMG_2041.jpg", modified: now - 400 * day, suggested: false }, { path: "C:\\Users\\Ann\\Downloads\\IMG_2041 (1).jpg", modified: now - 20 * day, suggested: true }] }];
     case "apps": return apps;
+    case "largest_files": return [{ path: "C:\hiberfil.sys", size: 6.3 * GB, modified: now, label: "Hibernation file" }, { path: "C:\Users\Ann\Videos\holiday.mp4", size: 2.1 * GB, modified: now - 200 * day, label: "holiday.mp4", place: "Videos" }];
     case "history": return history;
     case "get_settings": return settings;
     case "save_settings": settings = args?.settings as typeof settings; return null;

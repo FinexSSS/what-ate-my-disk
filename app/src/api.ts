@@ -19,6 +19,7 @@ export interface Settings {
   expert: boolean;
   skipDrives: string[];
   explorerMenu: boolean;
+  autoClean: boolean;
   firstRunDone: boolean;
 }
 
@@ -48,6 +49,7 @@ export interface DriveView {
   kind: string;
   isSystem: boolean;
   lastScan: ScanRow | null;
+  prevScan: ScanRow | null;
   categories: { id: string; label: string; size: number }[];
   dayChange: number | null;
   weekChange: number | null;
@@ -87,6 +89,7 @@ export interface FolderView {
   scannedAt: number;
 }
 
+export interface BigFile { path: string; size: number; modified: number; label: string; place: string }
 export interface Change { path: string; label: string; hint: string; before: number; after: number; delta: number; kind: string }
 export interface Comparison { drive: string; from: ScanRow; to: ScanRow; usedDelta: number; grew: Change[]; shrank: Change[] }
 export interface Sample { at: number; total: number; free: number }
@@ -104,7 +107,7 @@ export interface PlanItem {
   size: number;
   files: number;
   selected: boolean;
-  method: "delete" | "recycle" | "empty-bin" | "delete-project";
+  method: "delete" | "recycle" | "empty-bin" | "delete-project" | "online-only";
   needsClose: string[];
   entries: Entry[];
   references: string[];
@@ -155,6 +158,7 @@ export const api = {
   cancelScan: (drive: string) => call<void>("cancel_scan", { drive }),
   folder: (drive: string, id?: number) => call<FolderView>("folder", { drive, id: id ?? null }),
   timeline: (drive: string) => call<Timeline>("timeline", { drive }),
+  largestFiles: (drive: string) => call<BigFile[]>("largest_files", { drive }),
   cleanupPlan: () => call<CleanupPlan>("cleanup_plan"),
   runCleanup: (requests: { id: string; paths: string[] }[]) => call<RunResult[]>("run_cleanup", { requests }),
   systemAction: (verb: string, title: string) => call<ActionResult>("system_action", { verb, title }),

@@ -2,6 +2,19 @@ import { useEffect, useState } from "react";
 import type { Shared } from "../App";
 import { api, type Change, type Timeline } from "../api";
 import { shortDay, signed, size, when } from "../format";
+
+function sameDay(a: number, b: number) {
+  return new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
+}
+
+function heading(i: number, from: number, to: number) {
+  if (i === 0) return "Latest change";
+  if (sameDay(from, to)) {
+    const t = (u: number) => new Date(u * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+    return `${shortDay(to)}, ${t(from)} to ${t(to)}`;
+  }
+  return `${shortDay(from)} to ${shortDay(to)}`;
+}
 import { Icon, Notice, UsageChart, Working } from "../ui";
 
 function ChangeRow({ c, expert }: { c: Change; expert: boolean }) {
@@ -83,19 +96,26 @@ export default function WhatGrew(p: Shared) {
         <section className="card stack" key={c.to.id}>
           <div className="row spread wrap">
             <div className="stack" style={{ gap: "0.15rem" }}>
-              <h2>{i === 0 ? "Latest change" : `${shortDay(c.from.finished)} to ${shortDay(c.to.finished)}`}</h2>
+              <h2>{heading(i, c.from.finished, c.to.finished)}</h2>
               <span className="muted small">From the check {when(c.from.finished)} to the one {when(c.to.finished)}.</span>
             </div>
             <span className={`tag ${c.usedDelta > 0 ? "warn" : "good"}`} style={{ fontSize: "0.95rem", padding: "0.3rem 0.8rem" }}>
               {Math.abs(c.usedDelta) < 64 * 1024 ** 2 ? "About the same" : c.usedDelta > 0 ? `${size(c.usedDelta)} more used` : `${size(-c.usedDelta)} freed`}
             </span>
           </div>
+          {c.usedDelta < -64 * 1024 ** 2 && c.shrank.length > 0 && (
+            <>
+              <h3>What got smaller</h3>
+              <div className="list">{c.shrank.map((g) => <ChangeRow key={g.path} c={g} expert={expert} />)}</div>
+            </>
+          )}
+          {c.usedDelta < -64 * 1024 ** 2 && c.shrank.length > 0 && c.grew.length > 0 && <h3>What grew</h3>}
           {c.grew.length > 0 ? (
             <div className="list">{c.grew.map((g) => <ChangeRow key={g.path} c={g} expert={expert} />)}</div>
           ) : (
-            <p className="muted">No single folder grew by more than 50 MB.</p>
+            !(c.usedDelta < -64 * 1024 ** 2 && c.shrank.length > 0) && <p className="muted">No single folder grew by more than 50 MB.</p>
           )}
-          {c.usedDelta > 0 && c.grew.reduce((a, g) => a + g.delta, 0) < c.usedDelta * 0.5 && (
+          {c.usedDelta >= 1024 ** 3 && c.grew.reduce((a, g) => a + g.delta, 0) < c.usedDelta * 0.5 && (
             <Notice icon="info">
               <span>
                 Most of this growth is in places Windows keeps private, such as restore points or update files. See "Space Windows
@@ -103,7 +123,7 @@ export default function WhatGrew(p: Shared) {
               </span>
             </Notice>
           )}
-          {c.shrank.length > 0 && (
+          {c.shrank.length > 0 && c.usedDelta >= -64 * 1024 ** 2 && (
             <div>
               <button className="btn quiet small" onClick={() => setShowShrank(showShrank === i ? null : i)} aria-expanded={showShrank === i}>
                 {showShrank === i ? "Hide what got smaller" : `Show what got smaller (${c.shrank.length})`}

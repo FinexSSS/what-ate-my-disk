@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "../api";
 import type { Shared } from "../App";
 import type { DriveView } from "../api";
 import { CATEGORY_COLORS, count, longDate, photos, signed, size, when } from "../format";
@@ -36,7 +37,7 @@ function MainDrive({ d, p }: { d: DriveView; p: Shared }) {
           </span>
         </div>
         <div className="row wrap">
-          <button className="btn" onClick={() => p.go("explore", d.letter)} disabled={!d.scannedNow && !p.progress[d.letter]}>
+          <button className="btn" onClick={() => p.go("explore", d.letter)}>
             <Icon name="folder" /> Explore {d.letter}
           </button>
           <button className="btn quiet" onClick={() => p.scan(d.letter)} disabled={!!p.progress[d.letter]}>
@@ -55,6 +56,11 @@ function MainDrive({ d, p }: { d: DriveView; p: Shared }) {
                 <span className="size">{size(c.size)}</span>
               </div>
             ))}
+            <div className="legend-item">
+              <span className="swatch" style={{ background: "var(--surface-2)", outline: "1px solid var(--border)" }} />
+              <span>Free</span>
+              <span className="size">{size(d.free)}</span>
+            </div>
             {hidden > 256 * 1024 ** 2 && (
               <div className="legend-item">
                 <span className="swatch" style={{ background: "var(--border)" }} />
@@ -147,6 +153,16 @@ function CopySummary({ drives }: { drives: DriveView[] }) {
 
 export default function Home(p: Shared) {
   const o = p.overview;
+  const hasScan = !!o?.drives.some((d) => d.lastScan);
+  useEffect(() => {
+    // Work out once, quietly, how much the safe caches would free.
+    if (hasScan && p.safeTotal == null) {
+      api.cleanupPlan().then((pl) =>
+        p.setSafeTotal(pl.items.filter((i) => i.group === "safe" && i.selected && i.needsClose.length === 0).reduce((a, i) => a + i.size, 0)),
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasScan]);
   if (!o) return <div className="page"><Working text="Opening…" /></div>;
   const fixed = o.drives.filter((d) => d.kind === "fixed");
   const sys = fixed.find((d) => d.isSystem) ?? fixed[0];
@@ -168,25 +184,56 @@ export default function Home(p: Shared) {
       {sys && sys.lastScan && (
         <div className="grid-3">
           <section className="card stack">
-            <span className="label-caps">Since yesterday</span>
-            <span className="mid-number">{sys.dayChange == null ? "—" : Math.abs(sys.dayChange) < 64 * 1024 ** 2 ? "About the same" : signed(sys.dayChange)}</span>
-            <span className="muted small">
-              {sys.weekChange != null && Math.abs(sys.weekChange) >= 64 * 1024 ** 2
-                ? `${signed(sys.weekChange)} over the last week.`
-                : "Used space on " + sys.letter}
-            </span>
+            <span className="label-caps">Since the last check</span>
+            {(() => {
+              const prev = sys.prevScan;
+              const last = sys.lastScan!;
+              if (!prev) {
+                return (
+                  <>
+                    <span className="mid-number">First check</span>
+                    <span className="muted small">After the next check I can show what changed.</span>
+                  </>
+                );
+              }
+              const delta = last.total - last.free - (prev.total - prev.free);
+              return (
+                <>
+                  <span className="mid-number" style={{ color: delta < -64 * 1024 ** 2 ? "var(--good)" : undefined }}>
+                    {Math.abs(delta) < 64 * 1024 ** 2 ? "About the same" : delta < 0 ? `${size(-delta)} freed` : `${size(delta)} more used`}
+                  </span>
+                  <span className="muted small">
+                    Compared with the check {when(prev.finished)}.
+                    {sys.weekChange != null && Math.abs(sys.weekChange) >= 1024 ** 3 && ` ${signed(sys.weekChange)} over the last week.`}
+                  </span>
+                </>
+              );
+            })()}
             <div><button className="btn quiet small" onClick={() => p.go("whatgrew", sys.letter)}>See what changed <Icon name="chevron" size={16} /></button></div>
           </section>
           <section className="card stack accent">
             <span className="label-caps">Make space safely</span>
-            <span className="mid-number">Caches, leftovers, old files</span>
-            <span className="small">See what can go on this PC. Nothing is removed until you choose.</span>
+            <span className="mid-number">{p.safeTotal == null ? "Working it out…" : p.safeTotal < 64 * 1024 ** 2 ? "Already tidy" : `About ${size(p.safeTotal)}`}</span>
+            <span className="small">
+              {p.safeTotal != null && p.safeTotal >= 64 * 1024 ** 2
+                ? "of caches and temporary files can go without losing anything. More is listed for you to look at."
+                : "See what can go on this PC. Nothing is removed until you choose."}
+            </span>
             <div><button className="btn primary small" onClick={() => p.go("clean")}>See what can go</button></div>
           </section>
           <section className="card stack">
             <span className="label-caps">Space Windows keeps out of sight</span>
-            <span className="mid-number">{sys.hidden != null ? size(sys.hidden) : "—"}</span>
-            <span className="muted small">Restore points, system records and private folders. Some of it can be shrunk with Windows' own tools.</span>
+            {sys.hidden != null && sys.hidden < 512 * 1024 ** 2 ? (
+              <>
+                <span className="mid-number">Nothing hidden</span>
+                <span className="muted small">The last check could see the whole drive. Windows' own space is explained on Make space.</span>
+              </>
+            ) : (
+              <>
+                <span className="mid-number">{sys.hidden != null ? size(sys.hidden) : "—"}</span>
+                <span className="muted small">Restore points, system records and private folders. Some of it can be shrunk with Windows' own tools.</span>
+              </>
+            )}
             <div><button className="btn quiet small" onClick={() => p.go("clean")}>Explain it <Icon name="chevron" size={16} /></button></div>
           </section>
         </div>

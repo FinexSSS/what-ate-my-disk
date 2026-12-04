@@ -101,7 +101,7 @@ impl Key {
         if kind != REG_SZ && kind != REG_EXPAND_SZ {
             return None;
         }
-        let units: Vec<u16> = data.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        let units: Vec<u16> = data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         let s = from_wide(&units);
         Some(if kind == REG_EXPAND_SZ { expand_env(&s) } else { s })
     }

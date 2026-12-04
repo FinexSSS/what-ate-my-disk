@@ -364,6 +364,25 @@ pub fn system_items(tree: Option<&ScanTree>, snapshot: Option<&Snapshot>) -> Vec
         });
     }
 
+    let disks = virtual_disks();
+    if !disks.is_empty() {
+        let total: u64 = disks.iter().map(|d| d.1).sum();
+        let names: Vec<String> = disks.iter().map(|d| d.0.clone()).collect();
+        out.push(SystemItem {
+            id: "virtual-disks".into(),
+            title: "Linux (WSL) and Docker virtual disks".into(),
+            what: format!("Virtual disks of Linux or Docker: {}. They grow as you use them but never shrink by themselves.", names.join(", ")),
+            size: Some(total),
+            size_note: String::new(),
+            safety: "Do not delete them: everything inside Linux or Docker is stored there. To shrink one, first remove what you no longer need inside it (for Docker: Troubleshoot > Clean / Purge data), then run \"wsl --shutdown\" and compact the disk with Optimize-VHD or diskpart.".into(),
+            restore: String::new(),
+            level: "info".into(),
+            actions: Vec::new(),
+            settings: None,
+            warning: None,
+        });
+    }
+
     let (inst_size, inst_note) = sizer.folders(&[format!(r"{win}\Installer")]);
     out.push(SystemItem {
         id: "installer-cache".into(),
@@ -407,6 +426,33 @@ pub fn system_items(tree: Option<&ScanTree>, snapshot: Option<&Snapshot>) -> Vec
         settings: None,
         warning: None,
     });
+    out
+}
+
+/// WSL and Docker virtual disk files of this user: (short name, bytes on disk).
+pub fn virtual_disks() -> Vec<(String, u64)> {
+    let Some(local) = env_path("LOCALAPPDATA") else { return Vec::new() };
+    let mut out = Vec::new();
+    let mut add = |name: String, path: std::path::PathBuf| {
+        if let Some(size) = file_size(&path.to_string_lossy())
+            && size > 0 {
+                out.push((name, size));
+            }
+    };
+    for (name, rel) in [("Docker", r"Docker\wsl\disk\docker_data.vhdx"), ("Docker", r"Docker\wsl\data\ext4.vhdx")] {
+        add(name.to_string(), local.join(rel));
+    }
+    for base in [local.join("Packages"), local.join("wsl")] {
+        let Ok(entries) = std::fs::read_dir(&base) else { continue };
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_string();
+            let disk = if base.ends_with("Packages") { e.path().join("LocalState").join("ext4.vhdx") } else { e.path().join("ext4.vhdx") };
+            if disk.is_file() {
+                let short = name.split('_').next().unwrap_or(&name).rsplit('.').next().unwrap_or(&name).to_string();
+                add(format!("Linux ({short})"), disk);
+            }
+        }
+    }
     out
 }
 

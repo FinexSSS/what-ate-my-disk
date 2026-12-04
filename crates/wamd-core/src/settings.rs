@@ -29,6 +29,9 @@ pub struct Settings {
     pub skip_drives: Vec<String>,
     /// "What's taking space here?" in File Explorer's right-click menu.
     pub explorer_menu: bool,
+    /// Once a week, clean the safe caches automatically (only those preselected as safe; apps
+    /// that are open are skipped).
+    pub auto_clean: bool,
     pub first_run_done: bool,
 }
 
@@ -47,6 +50,7 @@ impl Default for Settings {
             expert: false,
             skip_drives: Vec::new(),
             explorer_menu: false,
+            auto_clean: false,
             first_run_done: false,
         }
     }

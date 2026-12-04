@@ -105,8 +105,8 @@ fn growth_notices(store: &Store, d: &DriveInfo, labeler: &Labeler) -> Vec<Notice
             urgent: false,
         });
     }
-    if let Ok(samples) = store.samples(&d.letter, now_unix() - 90 * DAY) {
-        if let Some(f) = forecast(&samples) {
+    if let Ok(samples) = store.samples(&d.letter, now_unix() - 90 * DAY)
+        && let Some(f) = forecast(&samples) {
             let days = (f.full_at - now_unix()) / DAY;
             if (0..=30).contains(&days) {
                 out.push(Notice {
@@ -119,8 +119,51 @@ fn growth_notices(store: &Store, d: &DriveInfo, labeler: &Labeler) -> Vec<Notice
                 });
             }
         }
-    }
     out
+}
+
+/// Once a week, when the user turned it on: removes the safe, preselected caches (the same ones
+/// "Make space safely" ticks by itself). Apps that are open are skipped. Everything is logged.
+pub fn auto_clean(settings: &Settings) -> Option<Notice> {
+    use wamd_core::cleanup::{audit, plan, run};
+    use wamd_core::store::CleanupRecord;
+    if !settings.auto_clean || user_busy() {
+        return None;
+    }
+    let store = Store::open().ok()?;
+    if store.last_cleanup("auto").ok().flatten().is_some_and(|t| now_unix() - t < 7 * DAY) {
+        return None;
+    }
+    let facts = wamd_core::inventory::Facts::gather();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut freed = 0u64;
+    for item in plan(&facts, &[]).into_iter().filter(|i| i.group == "safe" && i.selected && i.needs_close.is_empty()) {
+        let out = run(&item, &[], &cancel);
+        audit(&item, &out);
+        let detail = out.stopped.clone().unwrap_or_else(|| {
+            if out.skipped > 0 { format!("{} files in use or protected were left alone.", out.skipped) } else { String::new() }
+        });
+        let _ = store.log_cleanup(&CleanupRecord {
+            id: 0,
+            at: now_unix(),
+            item: item.id.clone(),
+            label: item.title.clone(),
+            method: "auto".into(),
+            freed: out.freed,
+            files: out.files,
+            failed: out.failed,
+            detail,
+        });
+        freed += out.freed;
+    }
+    (freed >= 100 << 20).then(|| Notice {
+        kind: "autoclean",
+        drive: String::new(),
+        title: format!("Cleaned {} of caches", size(freed)),
+        body: "Temporary files and app caches that rebuild themselves. See History for details.".into(),
+        page: "history",
+        urgent: false,
+    })
 }
 
 /// A notice when a drive is nearly full (checked every few minutes; cheap).

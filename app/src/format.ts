@@ -59,7 +59,8 @@ export function longDate(unix: number): string {
 
 /** "3 months ago" style age for old files. */
 export function age(unix: number): string {
-  if (!unix) return "";
+  // Dates before 1990 are placeholders some apps write, not real dates.
+  if (!unix || unix < 631152000) return "";
   const days = Math.floor((Date.now() / 1000 - unix) / 86400);
   if (days < 1) return "today";
   if (days < 30) return count(days, "day") + " ago";

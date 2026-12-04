@@ -58,14 +58,17 @@ pub fn compare(store: &Store, from: &ScanRow, to: &ScanRow, labels: &Labeler) ->
             None => continue,
         };
         let delta = size as i64 - before as i64;
-        if delta >= MIN_FILE_CHANGE {
-            let (label, hint) = labels.describe_file(&path);
+        // A file inside a folder that is already listed would show the same growth twice.
+        let inside_listed = grew.iter().any(|c| c.kind == "folder" && crate::util::is_strictly_inside(&path, &c.path));
+        if delta >= MIN_FILE_CHANGE && !inside_listed {
+            let (name, hint) = labels.describe_file(&path);
+            let label = format!("{name} (in {})", labels.place_of(&path));
             grew.push(Change { path, label, hint, before, after: size, delta, kind: kind.into() });
         }
     }
-    grew.sort_by(|x, y| y.delta.cmp(&x.delta));
+    grew.sort_by_key(|c| std::cmp::Reverse(c.delta));
     grew.truncate(MAX_ITEMS);
-    shrank.sort_by(|x, y| x.delta.cmp(&y.delta));
+    shrank.sort_by_key(|x| x.delta);
     shrank.truncate(MAX_ITEMS);
     Ok(Comparison {
         drive: to.drive.clone(),
@@ -166,6 +169,7 @@ const KNOWN: &[(&str, &str, &str)] = &[
     ("$windows.~ws", "Windows upgrade files", "Temporary files from a Windows upgrade."),
     ("$winreagent", "Windows recovery update files", "Temporary files from updating the recovery environment."),
     ("$recycle.bin", "Recycle Bin", "Files you deleted. Space comes back when the Recycle Bin is emptied."),
+    ("system volume information", "Restore points and system data", "Windows keeps restore points here. Limit their space in System Protection; never delete them by hand."),
     ("programdata/microsoft/windows/wer", "Windows error reports", "Reports about app and system crashes. Safe to clear with Disk Cleanup."),
     ("programdata/microsoft/search", "Windows Search index", "The index that makes searching fast. If it is huge, rebuilding it in Settings shrinks it."),
     ("programdata/microsoft/windows/capabilityaccessmanager", "App permission records", "A 2026 Windows bug made a file here grow very large. The July 2026 update fixed it."),
@@ -300,7 +304,7 @@ impl Labeler {
                 "An app made this by mistake: it used the name of a setting instead of the real folder. Look inside to see which app, before removing anything.".into(),
             );
         }
-        if segs.iter().any(|s| *s == "node_modules") {
+        if segs.contains(&"node_modules") {
             return ("Project packages (node_modules)".into(), "Packages a JavaScript project downloaded. npm install brings them back.".into());
         }
         // Name it after the nearest known parent.
@@ -325,8 +329,6 @@ impl Labeler {
         if let Some((_, l, h)) = KNOWN_FILES.iter().find(|(f, _, _)| *f == lower) {
             return ((*l).into(), (*h).into());
         }
-        let parent = path.rsplit_once('\\').map_or("", |(p, _)| p);
-        let (plabel, _) = self.describe(parent);
         let hint = if lower.ends_with(".log") || lower.ends_with(".etl") {
             "A log file. When a log grows by gigabytes, the app writing it usually has a problem.".to_string()
         } else if lower.ends_with(".dmp") {
@@ -334,7 +336,18 @@ impl Labeler {
         } else {
             String::new()
         };
-        (format!("{name} (in {plabel})"), hint)
+        (name.to_string(), hint)
+    }
+
+    /// Where a file is, in words: the label of its folder ("Downloads", "Python pip cache").
+    pub fn place_of(&self, path: &str) -> String {
+        let parent = path.rsplit_once('\\').map_or("", |(p, _)| p);
+        let (label, _) = self.describe(parent);
+        // "abc (in Your temporary files)" -> "Your temporary files"
+        match label.rsplit_once(" (in ") {
+            Some((_, inner)) => inner.trim_end_matches(')').to_string(),
+            None => label,
+        }
     }
 }
 
@@ -370,6 +383,9 @@ mod tests {
         assert_eq!(l.describe(r"C:\Users\Ann\AppData\Local\Temp\abc").0, "abc (in Your temporary files)");
         assert_eq!(l.describe(r"C:\Users\Ann").0, "User folder: Ann");
         assert_eq!(l.describe_file(r"C:\hiberfil.sys").0, "Hibernation file");
+        assert_eq!(l.describe_file(r"C:\Users\Ann\Downloads\a.zip").0, "a.zip");
+        assert_eq!(l.place_of(r"C:\Users\Ann\Downloads\a.zip"), "Downloads");
+        assert_eq!(l.place_of(r"C:\Users\Ann\Downloads\x\a.zip"), "Downloads");
     }
 
     #[test]

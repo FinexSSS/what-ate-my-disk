@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Shared } from "../App";
-import { api, type FolderView } from "../api";
+import { api, type BigFile, type FolderView } from "../api";
 import { age, count, size, when } from "../format";
 import { Icon, Working } from "../ui";
 
@@ -22,6 +22,12 @@ export default function Explore(p: Shared) {
   const [id, setId] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const expert = p.overview?.settings.expert ?? false;
+  const [mode, setMode] = useState<"folders" | "files">("folders");
+  const [files, setFiles] = useState<BigFile[] | null>(null);
+  useEffect(() => {
+    setFiles(null);
+    if (mode === "files" && drive && d?.scannedNow) api.largestFiles(drive).then(setFiles).catch(() => setFiles([]));
+  }, [mode, drive, d?.scannedNow]);
 
   useEffect(() => {
     setId(undefined);
@@ -38,6 +44,12 @@ export default function Explore(p: Shared) {
   }, [isFolder, drive, p.progress]);
 
   const scanning = drive ? p.progress[drive] : undefined;
+
+  // Exploring needs a fresh look; start it right away instead of asking for another click.
+  useEffect(() => {
+    if (d && !d.scannedNow && !scanning && !isFolder && drive) p.scan(drive);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drive, d?.scannedNow]);
 
   return (
     <div className="page">
@@ -73,6 +85,36 @@ export default function Explore(p: Shared) {
       {isFolder && drive && p.progress[drive] && <Working text={`Looking through ${drive}… ${count(p.progress[drive].files, "file")} so far.`} />}
 
       {d?.scannedNow && view && (
+        <div className="chips" role="group" aria-label="Show">
+          <button className="chip" aria-pressed={mode === "folders"} onClick={() => setMode("folders")}>Folders</button>
+          <button className="chip" aria-pressed={mode === "files"} onClick={() => setMode("files")}>Largest files</button>
+        </div>
+      )}
+
+      {d?.scannedNow && mode === "files" && (
+        <section className="card stack">
+          <h2>Largest files on {drive}</h2>
+          <p className="muted small">Biggest first. Windows' own files (like the page file) are listed too, so read the name before deleting anything yourself.</p>
+          {!files && <Working text="Opening…" />}
+          <div className="list">
+            {files?.map((f) => (
+              <div className="list-row" key={f.path}>
+                <div className="stack" style={{ gap: 0, minWidth: 0 }}>
+                  <strong>{f.label}</strong>
+                  <span className="meta">In {f.place}{age(f.modified) && ` · changed ${age(f.modified)}`}</span>
+                  {expert && <span className="mono muted">{f.path}</span>}
+                </div>
+                <div className="row">
+                  <span className="size-col">{size(f.size)}</span>
+                  <button className="btn small quiet" onClick={() => api.openPath(f.path)} aria-label={`Show ${f.path} in File Explorer`}><Icon name="open" size={16} /></button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {d?.scannedNow && view && mode === "folders" && (
         <section className="card stack">
           <nav className="crumbs" aria-label="Folder path">
             {view.crumbs.map(([cid, name], i) => (
@@ -126,7 +168,7 @@ export default function Explore(p: Shared) {
                   <div className="list-row" key={f.name}>
                     <div className="stack" style={{ gap: 0 }}>
                       <strong>{f.name}</strong>
-                      <span className="meta">changed {age(f.modified)}</span>
+                      <span className="meta">{age(f.modified) && `changed ${age(f.modified)}`}</span>
                     </div>
                     <div className="row">
                       <span className="size-col">{size(f.alloc)}</span>

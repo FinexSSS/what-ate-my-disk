@@ -287,6 +287,11 @@ impl Store {
         .collect()
     }
 
+    /// When the last cleanup with this method (for example "auto") happened.
+    pub fn last_cleanup(&self, method: &str) -> Result<Option<i64>> {
+        self.conn.query_row("SELECT MAX(at) FROM cleanups WHERE method = ?1", params![method], |r| r.get(0))
+    }
+
     pub fn add_notice(&self, kind: &str, drive: &str, title: &str, body: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO notices(at, kind, drive, title, body) VALUES(?1, ?2, ?3, ?4, ?5)",

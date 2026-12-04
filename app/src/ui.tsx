@@ -127,6 +127,15 @@ export function Notice({ kind, icon, children }: { kind?: "warn" | "good"; icon?
   );
 }
 
+function sameDay(a: number, b: number) {
+  return new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString();
+}
+
+function axisLabel(x0: number, x1: number) {
+  const d = new Date(x0 * 1000);
+  return sameDay(x0, x1) ? d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
 /** Used-space line chart from free-space samples. */
 export function UsageChart({ samples }: { samples: { at: number; total: number; free: number }[] }) {
   if (samples.length < 2) return null;
@@ -153,8 +162,8 @@ export function UsageChart({ samples }: { samples: { at: number; total: number; 
       ))}
       <path className="area" d={area} />
       <path className="line" d={d} />
-      <text x={P} y={H - 6}>{new Date(x0 * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</text>
-      <text x={W - 8} y={H - 6} textAnchor="end">Today</text>
+      <text x={P} y={H - 6}>{axisLabel(x0, x1)}</text>
+      <text x={W - 8} y={H - 6} textAnchor="end">{sameDay(x0, x1) ? new Date(x1 * 1000).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }) : "Today"}</text>
     </svg>
   );
 }

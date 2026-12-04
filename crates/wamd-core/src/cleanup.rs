@@ -60,6 +60,10 @@ pub struct PlanItem {
 
 const MIN_ITEM: u64 = 1 << 20;
 
+/// Caches that games and apps rebuild within hours. Clearing them frees space only briefly and
+/// can make games stutter while they rebuild, so they are listed but never ticked for the user.
+const REGROWS_QUICKLY: &[&str] = &["system.directx-shader-cache"];
+
 pub fn friendly_process(exe: &str) -> String {
     let l = exe.to_lowercase();
     let name = match l.as_str() {
@@ -101,8 +105,15 @@ pub fn plan(facts: &Facts, trees: &[&ScanTree]) -> Vec<PlanItem> {
             if size < MIN_ITEM {
                 return None;
             }
-            let text = rules::text(&rule.id);
-            let safe = rule.risk == "safe";
+            let mut text = rules::text(&rule.id);
+            let regrows = REGROWS_QUICKLY.contains(&rule.id.as_str());
+            if regrows {
+                text.impact = format!(
+                    "{} Games build this again the next time you play, often within hours, so the space comes back only briefly. Clear it when a game was removed or graphics glitch.",
+                    text.impact
+                );
+            }
+            let safe = rule.risk == "safe" && !regrows;
             let recommended = rule.default_selected || rule.recommended_selected == Some(true);
             let needs_close: Vec<String> =
                 rules::blocking_processes(rule, facts).into_iter().map(friendly_process).collect::<Vec<_>>();
@@ -155,6 +166,9 @@ pub fn plan(facts: &Facts, trees: &[&ScanTree]) -> Vec<PlanItem> {
         items.push(item);
     }
     for tree in trees {
+        if let Some(item) = cloud_local_copies(tree) {
+            items.push(item);
+        }
         if let Some(item) = big_old_files(tree) {
             items.push(item);
         }
@@ -200,7 +214,7 @@ fn old_downloads() -> Option<PlanItem> {
     if entries.is_empty() {
         return None;
     }
-    entries.sort_by(|a, b| b.size.cmp(&a.size));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.size));
     let size = entries.iter().map(|e| e.size).sum();
     Some(PlanItem {
         id: "old-downloads".into(),
@@ -276,6 +290,50 @@ fn big_old_files(tree: &ScanTree) -> Option<PlanItem> {
     })
 }
 
+/// Big files in OneDrive (or another cloud folder) that are also stored on this PC. Making them
+/// "online only" frees the space and keeps them in the cloud.
+fn cloud_local_copies(tree: &ScanTree) -> Option<PlanItem> {
+    let onedrive: Vec<String> = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]
+        .iter()
+        .filter_map(|v| env_path(v))
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    if onedrive.is_empty() {
+        return None;
+    }
+    let mut entries: Vec<Entry> = tree
+        .top_files
+        .iter()
+        .filter(|(path, item)| {
+            item.alloc >= 100 << 20
+                && item.attrs & CLOUD_ATTRS == 0
+                && onedrive.iter().any(|r| crate::util::is_strictly_inside(path, r))
+        })
+        .map(|(path, item)| Entry { path: path.clone(), size: item.alloc, modified: item.modified, selected: false })
+        .collect();
+    if entries.is_empty() {
+        return None;
+    }
+    entries.truncate(60);
+    let size = entries.iter().map(|e| e.size).sum();
+    Some(PlanItem {
+        id: format!("online-only:{}", tree.root.trim_end_matches('\\')),
+        group: "check".into(),
+        category: "Your files".into(),
+        title: "OneDrive files you can keep online only".into(),
+        description: "Big files in your OneDrive folder that are also stored on this PC. Making them online-only frees the space here; they stay safe in OneDrive and download again when you open them.".into(),
+        impact: "The copy on this PC is removed. The file stays in OneDrive and in the folder, with a cloud icon.".into(),
+        restore: "Right-click the file in File Explorer and choose \"Always keep on this device\".".into(),
+        size,
+        files: entries.len() as u64,
+        selected: false,
+        method: "online-only".into(),
+        needs_close: Vec::new(),
+        entries,
+        references: vec!["https://learn.microsoft.com/en-us/onedrive/files-on-demand-windows".into()],
+    })
+}
+
 fn project_folders(tree: &ScanTree) -> Option<PlanItem> {
     let mut entries = Vec::new();
     for (id, n) in tree.nodes.iter().enumerate() {
@@ -310,7 +368,7 @@ fn project_folders(tree: &ScanTree) -> Option<PlanItem> {
     if entries.is_empty() {
         return None;
     }
-    entries.sort_by(|a, b| b.size.cmp(&a.size));
+    entries.sort_by_key(|e| std::cmp::Reverse(e.size));
     entries.truncate(60);
     let size = entries.iter().map(|e| e.size).sum();
     Some(PlanItem {
@@ -390,6 +448,35 @@ pub fn run(item: &PlanItem, chosen: &[String], cancel: &AtomicBool) -> Outcome {
                             out.skipped += 1;
                             out.notes.push(err);
                         }
+                    }
+                }
+            }
+            Err(e) => out.stopped = Some(e),
+        },
+        "online-only" => match picked() {
+            Ok(list) => {
+                let attrib = crate::util::system_root().join("System32").join("attrib.exe");
+                for e in list {
+                    let inside_cloud = ["OneDrive", "OneDriveConsumer", "OneDriveCommercial"]
+                        .iter()
+                        .filter_map(|v| env_path(v))
+                        .any(|r| crate::util::is_strictly_inside(&e.path, &r.to_string_lossy()));
+                    if !inside_cloud {
+                        out.skipped += 1;
+                        continue;
+                    }
+                    // Microsoft's documented way: -P clears "always keep", +U marks "online only".
+                    use std::os::windows::process::CommandExt;
+                    let ok = std::process::Command::new(&attrib)
+                        .args(["-P", "+U", &e.path])
+                        .creation_flags(0x0800_0000)
+                        .status()
+                        .is_ok_and(|s| s.success());
+                    if ok {
+                        out.freed += e.size;
+                        out.files += 1;
+                    } else {
+                        out.failed += 1;
                     }
                 }
             }

@@ -73,11 +73,10 @@ pub fn protected_reason(path: &str) -> Option<&'static str> {
         return Some("the Windows folder");
     }
     for var in ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"] {
-        if let Some(p) = env_path(var) {
-            if is_same_or_inside(&key, &p.to_string_lossy()) {
+        if let Some(p) = env_path(var)
+            && is_same_or_inside(&key, &p.to_string_lossy()) {
                 return Some("the Program Files folder");
             }
-        }
     }
     for c in cloud_roots() {
         if is_same_or_inside(&key, &c.to_string_lossy()) {
@@ -90,11 +89,10 @@ pub fn protected_reason(path: &str) -> Option<&'static str> {
         }
     }
     for var in ["USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramData", "PUBLIC"] {
-        if let Some(p) = env_path(var) {
-            if key == path_key(&p.to_string_lossy()) {
+        if let Some(p) = env_path(var)
+            && key == path_key(&p.to_string_lossy()) {
                 return Some("a main user or app folder");
             }
-        }
     }
     if key.ends_with("\\users") {
         return Some("the Users folder");
@@ -128,11 +126,10 @@ impl Boundary {
         if personal && !allow_personal {
             return Err(format!("{real} is inside your personal folders"));
         }
-        if let Some(reason) = protected_reason(&real) {
-            if !(allow_personal && reason == "one of your personal folders") {
+        if let Some(reason) = protected_reason(&real)
+            && !(allow_personal && reason == "one of your personal folders") {
                 return Err(format!("{real} is {reason}"));
             }
-        }
         let bases: Vec<PathBuf> = ["LOCALAPPDATA", "APPDATA", "USERPROFILE", "ProgramData"]
             .iter()
             .filter_map(|v| env_path(v))
@@ -169,11 +166,10 @@ impl Boundary {
         if let Some(reason) = protected_reason(&real) {
             return Err(format!("{real} is {reason}"));
         }
-        if let Some(reason) = protected_reason(&parent.to_string_lossy()) {
-            if reason != "one of your personal folders" {
+        if let Some(reason) = protected_reason(&parent.to_string_lossy())
+            && reason != "one of your personal folders" {
                 return Err(format!("{real} is inside {reason}"));
             }
-        }
         Ok(Boundary { root: root.to_path_buf(), key: path_key(&real) })
     }
 
@@ -381,13 +377,11 @@ pub fn delete_matching(
             Ok(FileResult::Deleted(freed)) => {
                 out.freed += freed;
                 out.files += 1;
-                if prune_dirs {
-                    if let Some(parent) = path.parent() {
-                        if parent != b.root && dirs_seen.last().is_none_or(|d| d != parent) {
+                if prune_dirs
+                    && let Some(parent) = path.parent()
+                        && parent != b.root && dirs_seen.last().is_none_or(|d| d != parent) {
                             dirs_seen.push(parent.to_path_buf());
                         }
-                    }
-                }
             }
             Ok(FileResult::Skipped(why)) => {
                 out.skipped += 1;
