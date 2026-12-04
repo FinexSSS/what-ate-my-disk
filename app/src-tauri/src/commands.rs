@@ -765,8 +765,12 @@ fn open_path(path: String) -> Result<(), String> {
     if !p.is_absolute() || std::fs::symlink_metadata(&p).is_err() {
         return Err("That file or folder no longer exists.".into());
     }
+    // File Explorer only understands /select,"C:\a b\c.mp4" (quotes around the path alone). A
+    // normal argument would quote the whole thing when the path has spaces, and Explorer would
+    // then open a default folder instead.
+    use std::os::windows::process::CommandExt;
     let explorer = wamd_core::util::system_root().join("explorer.exe");
-    std::process::Command::new(explorer).arg(format!("/select,{}", p.display())).spawn().map_err(err)?;
+    std::process::Command::new(explorer).raw_arg(format!("/select,\"{}\"", p.display())).spawn().map_err(err)?;
     Ok(())
 }
 
