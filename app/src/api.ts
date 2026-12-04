@@ -111,6 +111,7 @@ export interface PlanItem {
   needsClose: string[];
   entries: Entry[];
   references: string[];
+  drives: string[];
 }
 export interface SystemAction { verb: string; label: string; consequence: string }
 export interface SystemItem {
@@ -158,11 +159,11 @@ export const api = {
   cancelScan: (drive: string) => call<void>("cancel_scan", { drive }),
   folder: (drive: string, id?: number) => call<FolderView>("folder", { drive, id: id ?? null }),
   timeline: (drive: string) => call<Timeline>("timeline", { drive }),
-  largestFiles: (drive: string) => call<BigFile[]>("largest_files", { drive }),
+  largestFiles: (drive: string, under?: string) => call<BigFile[]>("largest_files", { drive, under: under ?? null }),
   cleanupPlan: () => call<CleanupPlan>("cleanup_plan"),
   runCleanup: (requests: { id: string; paths: string[] }[]) => call<RunResult[]>("run_cleanup", { requests }),
   systemAction: (verb: string, title: string) => call<ActionResult>("system_action", { verb, title }),
-  findDuplicates: () => call<DupGroup[]>("find_duplicates"),
+  findDuplicates: (folders?: string[]) => call<DupGroup[]>("find_duplicates", { folders: folders ?? null }),
   cancelDuplicates: () => call<void>("cancel_duplicates"),
   removeDuplicates: (paths: string[]) => call<Outcome>("remove_duplicates", { paths }),
   apps: () => call<AppView[]>("apps"),

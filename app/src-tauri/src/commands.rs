@@ -405,12 +405,13 @@ struct BigFile {
 
 /// The largest files found on a drive in this session.
 #[tauri::command]
-fn largest_files(state: State<'_, AppState>, drive: String) -> Result<Vec<BigFile>, String> {
+fn largest_files(state: State<'_, AppState>, drive: String, under: Option<String>) -> Result<Vec<BigFile>, String> {
     let tree = state.trees.lock().unwrap().get(&drive).cloned().ok_or("Check this drive first.")?;
     let labels = Labeler::new(&facts(state.inner()).apps);
     Ok(tree
         .top_files
         .iter()
+        .filter(|(path, _)| under.as_deref().is_none_or(|u| wamd_core::util::is_strictly_inside(path, u)))
         .take(150)
         .map(|(path, f)| BigFile {
             path: path.clone(),
@@ -599,7 +600,23 @@ struct DupProgressEvent {
 }
 
 #[tauri::command]
-async fn find_duplicates(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<DupGroup>, String> {
+async fn find_duplicates(app: AppHandle, state: State<'_, AppState>, folders: Option<Vec<String>>) -> Result<Vec<DupGroup>, String> {
+    // Without folders: the user's personal folders, every kind of file. With folders (a drive or
+    // a folder chosen in Explore): only photos, videos, music, documents and archives.
+    let (roots, scope) = match folders {
+        Some(list) if !list.is_empty() => {
+            let mut roots = Vec::new();
+            for f in list {
+                let p = PathBuf::from(if f.len() == 2 && f.ends_with(':') { format!("{f}\\") } else { f });
+                if !p.is_absolute() || !p.is_dir() {
+                    return Err("That folder is not available.".into());
+                }
+                roots.push(p);
+            }
+            (roots, duplicates::Scope::Anywhere)
+        }
+        _ => (duplicates::default_folders(), duplicates::Scope::Personal),
+    };
     let state = state.inner().clone();
     let progress = Arc::new(DupProgress::default());
     *state.dup_progress.lock().unwrap() = Some(progress.clone());
@@ -617,7 +634,7 @@ async fn find_duplicates(app: AppHandle, state: State<'_, AppState>) -> Result<V
         });
     }
     let result = blocking(move || {
-        let groups = duplicates::find(&duplicates::default_folders(), &progress);
+        let groups = duplicates::find(&roots, scope, &progress);
         *state.dups.lock().unwrap() = groups.clone();
         Ok(groups.into_iter().take(400).collect())
     })

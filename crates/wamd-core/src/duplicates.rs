@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use rayon::prelude::*;
 use serde::Serialize;
 use windows_sys::Win32::Storage::FileSystem::{
-    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
+    FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS, FILE_ATTRIBUTE_RECALL_ON_OPEN,
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_SYSTEM,
 };
 
@@ -44,6 +44,34 @@ pub struct DupProgress {
 }
 
 const MIN_SIZE: u64 = 1 << 20;
+
+/// Folders never searched: copies there belong to Windows, programs, games or code projects, and
+/// removing one can break them.
+const SKIP_DIRS: &[&str] = &[
+    "windows", "program files", "program files (x86)", "programdata", "$recycle.bin", "system volume information",
+    "appdata", "node_modules", ".git", ".svn", "windowsapps", "steamapps", "steamlibrary", "xboxgames", "epic games",
+    "riot games", "games", "steam", "gog games", "ubisoft", "ubisoft game launcher", "ea games", "battle.net",
+    "rockstar games", "$windows.~bt", "$windows.~ws", "windows.old", "recovery", "msocache", "$winreagent", "site-packages",
+    ".venv", "venv", "target", ".cargo", ".rustup", ".gradle", ".m2", ".nuget",
+];
+
+/// Outside the personal folders only these kinds of files are compared: photos, videos, music,
+/// documents and archives, the things people copy around by hand.
+const PERSONAL_EXTS: &[&str] = &[
+    "jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "bmp", "tif", "tiff", "raw", "cr2", "cr3", "nef", "arw", "dng",
+    "orf", "rw2", "mp4", "mov", "mkv", "avi", "wmv", "m4v", "webm", "3gp", "mts", "m2ts", "mpg", "mpeg", "mp3", "wav",
+    "flac", "m4a", "aac", "ogg", "wma", "opus", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "odp",
+    "txt", "rtf", "epub", "psd", "ai", "zip", "rar", "7z", "iso",
+];
+
+/// What to search.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Scope {
+    /// The user's own folders: every kind of file is compared.
+    Personal,
+    /// A drive or any folder: only personal kinds of files are compared.
+    Anywhere,
+}
 const CHUNK: usize = 64 * 1024;
 
 pub fn default_folders() -> Vec<PathBuf> {
@@ -60,7 +88,7 @@ struct Candidate {
     modified: i64,
 }
 
-fn collect(dir: &Path, clouds: &[String], out: &mut Vec<Candidate>, progress: &DupProgress) {
+fn collect(dir: &Path, clouds: &[String], scope: Scope, out: &mut Vec<Candidate>, progress: &DupProgress) {
     if progress.cancel.load(Ordering::Relaxed) || clouds.iter().any(|c| is_same_or_inside(&dir.to_string_lossy(), c)) {
         return;
     }
@@ -76,12 +104,31 @@ fn collect(dir: &Path, clouds: &[String], out: &mut Vec<Candidate>, progress: &D
         }
         let p = dir.join(&e.name);
         if e.attrs & FILE_ATTRIBUTE_DIRECTORY != 0 {
-            collect(&p, clouds, out, progress);
-        } else if e.size >= MIN_SIZE {
+            // Dot folders (.gemini, .vscode, .cache) and hidden folders hold app data, not the
+            // user's own copies.
+            let app_folder = e.name.starts_with('.') || (scope == Scope::Anywhere && e.attrs & FILE_ATTRIBUTE_HIDDEN != 0);
+            if !app_folder && !SKIP_DIRS.contains(&e.name.to_lowercase().as_str()) {
+                collect(&p, clouds, scope, out, progress);
+            }
+        } else if e.size >= MIN_SIZE && (scope == Scope::Personal || is_personal_type(&e.name)) {
             progress.files.fetch_add(1, Ordering::Relaxed);
             out.push(Candidate { path: p, size: e.size, alloc: e.alloc, modified: e.modified });
         }
     }
+}
+
+/// True when a path goes through a folder that belongs to Windows, a program, a game, app data or
+/// a code project (see SKIP_DIRS), or through a dot folder.
+pub(crate) fn in_app_folder(path: &str) -> bool {
+    path.split('\\').any(|seg| {
+        let l = seg.to_lowercase();
+        l.starts_with('.') || SKIP_DIRS.contains(&l.as_str())
+    })
+}
+
+pub(crate) fn is_personal_type(name: &str) -> bool {
+    let ext = name.rsplit_once('.').map(|(_, x)| x.to_lowercase()).unwrap_or_default();
+    PERSONAL_EXTS.contains(&ext.as_str())
 }
 
 fn quick_hash(path: &Path, size: u64) -> Option<[u8; 32]> {
@@ -113,14 +160,17 @@ fn full_hash(path: &Path) -> Option<[u8; 32]> {
 }
 
 /// Finds duplicate files under `folders`. Groups are sorted by space that could be freed.
-pub fn find(folders: &[PathBuf], progress: &DupProgress) -> Vec<DupGroup> {
+pub fn find(folders: &[PathBuf], scope: Scope, progress: &DupProgress) -> Vec<DupGroup> {
     let clouds: Vec<String> = cloud_roots().iter().map(|c| c.to_string_lossy().to_string()).collect();
     let mut all = Vec::new();
     let mut roots: Vec<&PathBuf> = folders.iter().collect();
     roots.sort();
     roots.dedup_by(|a, b| a.starts_with(&**b));
     for f in roots {
-        collect(f, &clouds, &mut all, progress);
+        if crate::delete::protected_reason(&f.to_string_lossy()).is_some_and(|r| r != "a whole drive" && r != "one of your personal folders") {
+            continue;
+        }
+        collect(f, &clouds, scope, &mut all, progress);
     }
     let mut by_size: HashMap<u64, Vec<Candidate>> = HashMap::new();
     for c in all {
@@ -209,7 +259,7 @@ mod tests {
         let mut other = data.clone();
         other[MIN_SIZE as usize] ^= 1; // same size, same start and end, different middle
         std::fs::write(dir.path().join("c.bin"), &other).unwrap();
-        let groups = find(&[dir.path().to_path_buf()], &DupProgress::default());
+        let groups = find(&[dir.path().to_path_buf()], Scope::Personal, &DupProgress::default());
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].files.len(), 2);
         assert_eq!(groups[0].files.iter().filter(|f| f.suggested).count(), 1);
@@ -217,5 +267,26 @@ mod tests {
         assert!(validate_removal(&groups, &all).is_err());
         assert!(validate_removal(&groups, &all[1..]).is_ok());
         assert!(validate_removal(&groups, &[r"C:\Windows\notepad.exe".to_string()]).is_err());
+    }
+
+    #[test]
+    fn wide_scopes_only_compare_personal_files_and_skip_app_folders() {
+        let dir = tempfile::tempdir().unwrap();
+        let data: Vec<u8> = (0..(2 * MIN_SIZE as usize)).map(|i| (i % 249) as u8).collect();
+        for name in ["a.dll", "b.dll", "x.jpg"] {
+            std::fs::write(dir.path().join(name), &data).unwrap();
+        }
+        std::fs::create_dir(dir.path().join("node_modules")).unwrap();
+        std::fs::write(dir.path().join("node_modules").join("y.jpg"), &data).unwrap();
+        std::fs::create_dir(dir.path().join(".gemini")).unwrap();
+        std::fs::write(dir.path().join(".gemini").join("w.jpg"), &data).unwrap();
+        std::fs::create_dir(dir.path().join("Photos")).unwrap();
+        std::fs::write(dir.path().join("Photos").join("z.jpg"), &data).unwrap();
+        let groups = find(&[dir.path().to_path_buf()], Scope::Anywhere, &DupProgress::default());
+        assert_eq!(groups.len(), 1);
+        let names: Vec<String> = groups[0].files.iter().map(|f| f.path.rsplit('\\').next().unwrap().to_string()).collect();
+        assert_eq!(names.len(), 2, "{names:?}");
+        assert!(names.iter().all(|n| n.ends_with(".jpg")));
+        assert!(groups[0].files.iter().all(|f| !f.path.contains("node_modules") && !f.path.contains(".gemini")));
     }
 }

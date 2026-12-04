@@ -34,6 +34,9 @@ export interface Shared {
   /** Space the safe, preselected caches would free (null until it has been worked out). */
   safeTotal: number | null;
   setSafeTotal: (n: number) => void;
+  /** Drive the Make space page is limited to (null = all drives). */
+  cleanScope: string | null;
+  setCleanScope: (d: string | null) => void;
 }
 
 function applyLook(s: Settings | undefined) {
@@ -49,6 +52,7 @@ export default function App() {
   const [progress, setProgress] = useState<Record<string, ScanProgress>>({});
   const [drive, setDrive] = useState<string | null>(null);
   const [safeTotal, setSafeTotal] = useState<number | null>(null);
+  const [cleanScope, setCleanScope] = useState<string | null>(null);
 
   const reload = useCallback(() => {
     api.overview().then((o) => {
@@ -97,7 +101,8 @@ export default function App() {
   }, []);
 
   const go = useCallback((p: Page, d?: string) => {
-    if (d) setDrive(d);
+    if (p === "clean") setCleanScope(d ?? null);
+    else if (d) setDrive(d);
     setPage(p);
     document.querySelector("main")?.scrollTo({ top: 0 });
   }, []);
@@ -108,7 +113,7 @@ export default function App() {
     await api.saveSettings(s);
   }, []);
 
-  const shared: Shared = { overview, reload, go, progress, scan, drive, setDrive, saveSettings, safeTotal, setSafeTotal };
+  const shared: Shared = { overview, reload, go, progress, scan, drive, setDrive, saveSettings, safeTotal, setSafeTotal, cleanScope, setCleanScope };
   const scanning = Object.keys(progress).length > 0;
   const sysDrive = overview?.drives.find((d) => d.isSystem);
 

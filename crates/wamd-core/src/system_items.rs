@@ -55,21 +55,25 @@ pub fn file_size(path: &str) -> Option<u64> {
     Some(((data.nFileSizeHigh as u64) << 32) | data.nFileSizeLow as u64)
 }
 
-/// Items in the Recycle Bin of all drives: (bytes, items).
-pub fn recycle_bin_size() -> (u64, u64) {
+/// Items in the Recycle Bin of one drive ("C:\") or, with None, of all drives: (bytes, items).
+pub fn recycle_bin_size(root: Option<&str>) -> (u64, u64) {
     use windows_sys::Win32::UI::Shell::{SHQUERYRBINFO, SHQueryRecycleBinW};
     let mut info = SHQUERYRBINFO { cbSize: std::mem::size_of::<SHQUERYRBINFO>() as u32, i64Size: 0, i64NumItems: 0 };
-    // SAFETY: NULL root means every drive.
-    let hr = unsafe { SHQueryRecycleBinW(std::ptr::null(), &mut info) };
+    let w = root.map(wide);
+    let ptr = w.as_ref().map_or(std::ptr::null(), |w| w.as_ptr());
+    // SAFETY: NULL root means every drive; otherwise a NUL-terminated root path.
+    let hr = unsafe { SHQueryRecycleBinW(ptr, &mut info) };
     if hr < 0 { (0, 0) } else { (info.i64Size.max(0) as u64, info.i64NumItems.max(0) as u64) }
 }
 
-/// Empties the Recycle Bin of every drive.
-pub fn empty_recycle_bin() -> Result<(), String> {
+/// Empties the Recycle Bin of one drive ("C:\") or, with None, of every drive.
+pub fn empty_recycle_bin(root: Option<&str>) -> Result<(), String> {
     use windows_sys::Win32::UI::Shell::{SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND, SHEmptyRecycleBinW};
-    // SAFETY: NULL window and root (all drives).
+    let w = root.map(wide);
+    let ptr = w.as_ref().map_or(std::ptr::null(), |w| w.as_ptr());
+    // SAFETY: NULL window; NULL root (all drives) or a NUL-terminated root path.
     let hr = unsafe {
-        SHEmptyRecycleBinW(std::ptr::null_mut(), std::ptr::null(), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND)
+        SHEmptyRecycleBinW(std::ptr::null_mut(), ptr, SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND)
     };
     // E_UNEXPECTED is returned when it was already empty.
     if hr >= 0 || hr == 0x8000_FFFFu32 as i32 { Ok(()) } else { Err(format!("Windows could not empty it (0x{hr:08X}).")) }

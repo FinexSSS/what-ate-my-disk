@@ -56,6 +56,21 @@ pub struct PlanItem {
     /// Individual files or folders the user can pick from.
     pub entries: Vec<Entry>,
     pub references: Vec<String>,
+    /// Drives the space is on ("C:"), so the list can be shown for one drive.
+    pub drives: Vec<String>,
+}
+
+/// "C:" for a path on a drive.
+fn drive_of(path: &str) -> Option<String> {
+    let p = path.strip_prefix(r"\\?\").unwrap_or(path);
+    (p.len() >= 2 && p.as_bytes()[1] == b':').then(|| p[..2].to_uppercase())
+}
+
+fn drives_of<'a>(paths: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let mut d: Vec<String> = paths.filter_map(drive_of).collect();
+    d.sort();
+    d.dedup();
+    d
 }
 
 const MIN_ITEM: u64 = 1 << 20;
@@ -138,17 +153,22 @@ pub fn plan(facts: &Facts, trees: &[&ScanTree]) -> Vec<PlanItem> {
                 needs_close,
                 entries: Vec::new(),
                 references: rule.verification.references.clone(),
+                drives: drives_of(roots.iter().map(|r| r.to_str().unwrap_or_default())),
             })
         })
         .collect();
 
-    let (bin, bin_items) = recycle_bin_size();
-    if bin >= MIN_ITEM {
+    for d in crate::drives::list_drives() {
+        let letter = d.letter.clone();
+        let (bin, bin_items) = recycle_bin_size(Some(&d.root));
+        if bin < MIN_ITEM {
+            continue;
+        }
         items.push(PlanItem {
-            id: "recycle-bin".into(),
+            id: format!("recycle-bin:{letter}"),
             group: "check".into(),
             category: "Your files".into(),
-            title: "Recycle Bin".into(),
+            title: format!("Recycle Bin on {letter}"),
             description: format!("{bin_items} files and folders you deleted before. They still take up space."),
             impact: "Emptying the Recycle Bin removes them for good.".into(),
             restore: "Cannot be undone. Open the Recycle Bin first if you are not sure.".into(),
@@ -159,6 +179,7 @@ pub fn plan(facts: &Facts, trees: &[&ScanTree]) -> Vec<PlanItem> {
             needs_close: Vec::new(),
             entries: Vec::new(),
             references: Vec::new(),
+            drives: vec![letter.clone()],
         });
     }
 
@@ -175,6 +196,9 @@ pub fn plan(facts: &Facts, trees: &[&ScanTree]) -> Vec<PlanItem> {
         if let Some(item) = project_folders(tree) {
             items.push(item);
         }
+    }
+    for item in items.iter_mut().filter(|i| i.drives.is_empty()) {
+        item.drives = drives_of(item.entries.iter().map(|e| e.path.as_str()));
     }
     items.sort_by(|a, b| a.group.cmp(&b.group).reverse().then(b.size.cmp(&a.size)));
     items
@@ -229,6 +253,7 @@ fn old_downloads() -> Option<PlanItem> {
         selected: false,
         method: "recycle".into(),
         needs_close: Vec::new(),
+        drives: Vec::new(),
         entries,
         references: Vec::new(),
     })
@@ -252,14 +277,16 @@ fn big_old_files(tree: &ScanTree) -> Option<PlanItem> {
         if SKIP_BIG_EXTS.contains(&ext.as_str()) {
             continue;
         }
-        let in_user_area = if on_system {
-            is_same_or_inside(path, &home)
-                && !appdata.as_ref().is_some_and(|a| is_same_or_inside(path, a))
-                && !local.as_ref().is_some_and(|a| is_same_or_inside(path, a))
-                && !path.to_lowercase().contains("\\.")
-        } else {
-            protected_reason(path).is_none() && !path.to_lowercase().contains("steamapps")
-        };
+        // Never offer files of Windows, programs, games, app data or code projects. Outside the
+        // user's own folder, only the kinds of files people keep themselves are offered.
+        let in_user_area = !crate::duplicates::in_app_folder(path)
+            && if on_system {
+                is_same_or_inside(path, &home)
+                    && !appdata.as_ref().is_some_and(|a| is_same_or_inside(path, a))
+                    && !local.as_ref().is_some_and(|a| is_same_or_inside(path, a))
+            } else {
+                protected_reason(path).is_none() && crate::duplicates::is_personal_type(path)
+            };
         if !in_user_area || clouds.iter().any(|c| is_same_or_inside(path, c)) {
             continue;
         }
@@ -285,6 +312,7 @@ fn big_old_files(tree: &ScanTree) -> Option<PlanItem> {
         selected: false,
         method: "recycle".into(),
         needs_close: Vec::new(),
+        drives: Vec::new(),
         entries,
         references: Vec::new(),
     })
@@ -329,6 +357,7 @@ fn cloud_local_copies(tree: &ScanTree) -> Option<PlanItem> {
         selected: false,
         method: "online-only".into(),
         needs_close: Vec::new(),
+        drives: Vec::new(),
         entries,
         references: vec!["https://learn.microsoft.com/en-us/onedrive/files-on-demand-windows".into()],
     })
@@ -384,6 +413,7 @@ fn project_folders(tree: &ScanTree) -> Option<PlanItem> {
         selected: false,
         method: "delete-project".into(),
         needs_close: Vec::new(),
+        drives: Vec::new(),
         entries,
         references: Vec::new(),
     })
@@ -416,7 +446,7 @@ pub fn run(item: &PlanItem, chosen: &[String], cancel: &AtomicBool) -> Outcome {
             }
             out = rules::execute(rule, item.size, cancel);
         }
-        "empty-bin" => match empty_recycle_bin() {
+        "empty-bin" => match empty_recycle_bin(item.id.strip_prefix("recycle-bin:").map(|l| format!("{l}\\")).as_deref()) {
             Ok(()) => {
                 out.freed = item.size;
                 out.files = item.files;

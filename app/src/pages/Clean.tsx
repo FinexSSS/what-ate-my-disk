@@ -119,7 +119,7 @@ function SystemCard({ item, onAction, onTool }: { item: SystemItem; onAction: (a
   );
 }
 
-function Duplicates({ onDone }: { onDone: () => void }) {
+export function Duplicates({ onDone, folders, where }: { onDone: () => void; folders?: string[]; where?: string }) {
   const [groups, setGroups] = useState<DupGroup[] | null>(null);
   const [running, setRunning] = useState(false);
   const [prog, setProg] = useState({ files: 0, hashed: 0 });
@@ -133,7 +133,7 @@ function Duplicates({ onDone }: { onDone: () => void }) {
   const find = async () => {
     setRunning(true);
     setMessage(null);
-    const g = await api.findDuplicates();
+    const g = await api.findDuplicates(folders);
     setGroups(g);
     setRemove(new Set(g.flatMap((x) => x.files.filter((f) => f.suggested).map((f) => f.path))));
     setRunning(false);
@@ -164,8 +164,12 @@ function Duplicates({ onDone }: { onDone: () => void }) {
     <section className="card stack" aria-labelledby="dups">
       <div className="row spread wrap">
         <div className="stack" style={{ gap: "0.2rem" }}>
-          <h2 id="dups">Duplicate files</h2>
-          <span className="muted">Exact copies in Desktop, Documents, Downloads, Pictures, Videos and Music. Cloud folders are skipped.</span>
+          <h2 id="dups">Duplicate files{where ? ` on ${where}` : ""}</h2>
+          <span className="muted">
+            {folders
+              ? "Exact copies of photos, videos, music, documents and archives. Windows, program, game, app-data and code-project folders are left out, because copies there are needed."
+              : "Exact copies in Desktop, Documents, Downloads, Pictures, Videos and Music. Cloud folders are skipped."}
+          </span>
         </div>
         {!running && <button className="btn" onClick={find}>{groups ? "Look again" : "Find duplicates"}</button>}
       </div>
@@ -233,13 +237,21 @@ export default function Clean(p: Shared) {
   useEffect(load, []);
   useEffect(() => on<[number, number, string]>("cleanup-progress", ([i, n, t]) => setRunning(`Working on ${i + 1} of ${n}: ${t}`)), []);
 
+  const scope = p.cleanScope;
+  const inScope = (i: PlanItem) => !scope || i.drives.includes(scope);
+  const visible = (plan?.items ?? []).filter(inScope);
   const chosen = useMemo(
-    () => (plan?.items ?? []).filter((i) => checked[i.id] && i.needsClose.length === 0 && (i.entries.length === 0 || (picked[i.id]?.size ?? 0) > 0)),
-    [plan, checked, picked],
+    () =>
+      (plan?.items ?? []).filter(
+        (i) => (!scope || i.drives.includes(scope)) && checked[i.id] && i.needsClose.length === 0 && (i.entries.length === 0 || (picked[i.id]?.size ?? 0) > 0),
+      ),
+    [plan, checked, picked, scope],
   );
   const chosenSize = chosen.reduce((a, i) => a + itemSize(i, picked[i.id]), 0);
-  const safe = plan?.items.filter((i) => i.group === "safe") ?? [];
-  const check = plan?.items.filter((i) => i.group === "check") ?? [];
+  const safe = visible.filter((i) => i.group === "safe");
+  const check = visible.filter((i) => i.group === "check");
+  const showWindows = !scope || scope === sys?.letter;
+  const drivesWithItems = [...new Set((plan?.items ?? []).flatMap((i) => i.drives))].sort();
   const safeSize = chosen.filter((i) => i.group === "safe").reduce((a, i) => a + i.size, 0);
 
   const run = async () => {
@@ -300,6 +312,15 @@ export default function Clean(p: Shared) {
         <button className="btn quiet" onClick={load}>Look again</button>
       </div>
 
+      {plan && drivesWithItems.length > 0 && (
+        <div className="chips" role="group" aria-label="Which drive">
+          <button className="chip" aria-pressed={!scope} onClick={() => p.setCleanScope(null)}>All drives</button>
+          {[...new Set([...drivesWithItems, ...(p.overview?.drives.filter((d) => d.kind === "fixed").map((d) => d.letter) ?? [])])].sort().map((d) => (
+            <button key={d} className="chip" aria-pressed={scope === d} onClick={() => p.setCleanScope(d)}>{d}</button>
+          ))}
+        </div>
+      )}
+
       {!plan && <section className="card"><Working text="Looking at what this PC has that can go… this takes about 10 seconds." /></section>}
 
       {plan && (
@@ -317,7 +338,7 @@ export default function Clean(p: Shared) {
 
       {running && <section className="card"><Working text={running} /></section>}
 
-      {plan && !plan.systemScanned && sys && (
+      {plan && !plan.systemScanned && sys && (!scope || scope === sys.letter) && (
         <Notice icon="info">
           <span>Check {sys.letter} as well to also find big old files and project build folders.</span>
           <div><button className="btn small" onClick={() => p.scan(sys.letter)} disabled={!!p.progress[sys.letter]}>Check {sys.letter}</button></div>
@@ -331,7 +352,7 @@ export default function Clean(p: Shared) {
             <span className="tag good"><Icon name="check" size={14} /> Safe</span>
           </div>
           <p className="muted small" style={{ marginBottom: "0.4rem" }}>Caches and temporary files that apps and Windows make again when they need them. Your files, passwords and settings are not touched.</p>
-          {safe.length ? safe.map(row) : <p className="muted">Nothing here right now.</p>}
+          {safe.length ? safe.map(row) : <p className="muted">{scope ? `Nothing on ${scope} right now. App caches usually live on the Windows drive.` : "Nothing here right now."}</p>}
         </section>
       )}
 
@@ -346,7 +367,7 @@ export default function Clean(p: Shared) {
         </section>
       )}
 
-      {plan && (
+      {plan && showWindows && (
         <section className="card" aria-labelledby="win-h">
           <div className="row spread" style={{ marginBottom: "0.25rem" }}>
             <h2 id="win-h">Space Windows keeps out of sight</h2>
@@ -361,7 +382,7 @@ export default function Clean(p: Shared) {
         </section>
       )}
 
-      <Duplicates onDone={p.reload} />
+      <Duplicates key={scope ?? "all"} onDone={p.reload} folders={scope ? [scope] : undefined} where={scope ?? undefined} />
 
       {confirm && (
         <Modal title={`Clean ${size(chosenSize)}?`} onClose={() => setConfirm(false)}

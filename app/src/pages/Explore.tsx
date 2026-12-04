@@ -3,6 +3,7 @@ import type { Shared } from "../App";
 import { api, type BigFile, type FolderView } from "../api";
 import { age, count, size, when } from "../format";
 import { Icon, Working } from "../ui";
+import { Duplicates } from "./Clean";
 
 const KIND_TEXT: Record<string, string> = {
   private: "Private to Windows",
@@ -22,15 +23,22 @@ export default function Explore(p: Shared) {
   const [id, setId] = useState<number | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const expert = p.overview?.settings.expert ?? false;
-  const [mode, setMode] = useState<"folders" | "files">("folders");
+  const [mode, setMode] = useState<"folders" | "files" | "dups">("folders");
   const [files, setFiles] = useState<BigFile[] | null>(null);
   useEffect(() => {
     setFiles(null);
-    if (mode === "files" && drive && d?.scannedNow) api.largestFiles(drive).then(setFiles).catch(() => setFiles([]));
-  }, [mode, drive, d?.scannedNow]);
+    const under = view && view.id !== 0 ? view.path : undefined;
+    if (mode === "files" && drive && d?.scannedNow) api.largestFiles(drive, under).then(setFiles).catch(() => setFiles([]));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, drive, d?.scannedNow, view?.path]);
+  const driveLetter = drive && drive.length >= 2 && drive[1] === ":" ? drive.slice(0, 2).toUpperCase() : null;
+  const here = view ? (view.id === 0 ? view.label : view.label || view.path) : "";
 
   useEffect(() => {
+    // A new drive: forget the previous drive's folder at once, so no tool works on it.
     setId(undefined);
+    setView(null);
+    setMode("folders");
   }, [drive]);
 
   useEffect(() => {
@@ -85,15 +93,23 @@ export default function Explore(p: Shared) {
       {isFolder && drive && p.progress[drive] && <Working text={`Looking through ${drive}… ${count(p.progress[drive].files, "file")} so far.`} />}
 
       {d?.scannedNow && view && (
-        <div className="chips" role="group" aria-label="Show">
-          <button className="chip" aria-pressed={mode === "folders"} onClick={() => setMode("folders")}>Folders</button>
-          <button className="chip" aria-pressed={mode === "files"} onClick={() => setMode("files")}>Largest files</button>
+        <div className="row spread wrap">
+          <div className="chips" role="group" aria-label="Show">
+            <button className="chip" aria-pressed={mode === "folders"} onClick={() => setMode("folders")}>Folders</button>
+            <button className="chip" aria-pressed={mode === "files"} onClick={() => setMode("files")}>Largest files</button>
+            <button className="chip" aria-pressed={mode === "dups"} onClick={() => setMode("dups")}>Duplicates</button>
+          </div>
+          {driveLetter && (
+            <button className="btn primary" onClick={() => p.go("clean", driveLetter)}>
+              <Icon name="sparkle" size={18} /> Make space on {driveLetter}
+            </button>
+          )}
         </div>
       )}
 
       {d?.scannedNow && mode === "files" && (
         <section className="card stack">
-          <h2>Largest files on {drive}</h2>
+          <h2>Largest files {view && view.id !== 0 ? `in ${here}` : `on ${drive}`}</h2>
           <p className="muted small">Biggest first. Windows' own files (like the page file) are listed too, so read the name before deleting anything yourself.</p>
           {!files && <Working text="Opening…" />}
           <div className="list">
@@ -112,6 +128,10 @@ export default function Explore(p: Shared) {
             ))}
           </div>
         </section>
+      )}
+
+      {d?.scannedNow && view && mode === "dups" && (
+        <Duplicates key={view.path} onDone={p.reload} folders={[view.path]} where={view.id === 0 ? view.path.replace(/\\$/, "") : here} />
       )}
 
       {d?.scannedNow && view && mode === "folders" && (
