@@ -329,6 +329,12 @@ impl Labeler {
         if let Some((_, l, h)) = KNOWN_FILES.iter().find(|(f, _, _)| *f == lower) {
             return ((*l).into(), (*h).into());
         }
+        if path.to_lowercase().contains(r"\system volume information\") && lower.starts_with('{') {
+            return (
+                "Restore point".into(),
+                "A restore point Windows made. Limit how much space they use in System Protection; never delete them by hand.".into(),
+            );
+        }
         let hint = if lower.ends_with(".log") || lower.ends_with(".etl") {
             "A log file. When a log grows by gigabytes, the app writing it usually has a problem.".to_string()
         } else if lower.ends_with(".dmp") {
@@ -384,6 +390,7 @@ mod tests {
         assert_eq!(l.describe(r"C:\Users\Ann").0, "User folder: Ann");
         assert_eq!(l.describe_file(r"C:\hiberfil.sys").0, "Hibernation file");
         assert_eq!(l.describe_file(r"C:\Users\Ann\Downloads\a.zip").0, "a.zip");
+        assert_eq!(l.describe_file(r"C:\System Volume Information\{64f0a31b}{3808876b}").0, "Restore point");
         assert_eq!(l.place_of(r"C:\Users\Ann\Downloads\a.zip"), "Downloads");
         assert_eq!(l.place_of(r"C:\Users\Ann\Downloads\x\a.zip"), "Downloads");
     }
