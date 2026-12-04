@@ -75,14 +75,24 @@ pub fn empty_recycle_bin() -> Result<(), String> {
     if hr >= 0 || hr == 0x8000_FFFFu32 as i32 { Ok(()) } else { Err(format!("Windows could not empty it (0x{hr:08X}).")) }
 }
 
+/// Folder totals saved with the last check (path key -> (path, bytes, files)).
+pub type Snapshot = std::collections::HashMap<String, (String, u64, u64)>;
+
 struct Sizer<'a> {
     tree: Option<&'a ScanTree>,
+    snapshot: Option<&'a Snapshot>,
 }
 
 impl Sizer<'_> {
     /// (size, note). Uses the latest scan; folders Windows keeps private have no size.
     fn folder(&self, path: &str) -> (Option<u64>, String) {
-        let Some(tree) = self.tree else { return (None, "Check your drives first to see this size.".into()) };
+        let Some(tree) = self.tree else {
+            return match self.snapshot.and_then(|s| s.get(&crate::util::path_key(path))) {
+                Some((_, bytes, _)) => (Some(*bytes), "From the last check.".into()),
+                None if self.snapshot.is_some() => (None, "Less than 32 MB, or private to Windows.".into()),
+                None => (None, "Check your drives first to see this size.".into()),
+            };
+        };
         match tree.find(path) {
             Some(id) => {
                 let n = &tree.nodes[id as usize];
@@ -121,11 +131,11 @@ fn action(verb: Verb, label: &str, consequence: &str) -> SystemAction {
 }
 
 /// Windows' hidden space on the system drive. `tree` is the latest scan of that drive, if any.
-pub fn system_items(tree: Option<&ScanTree>) -> Vec<SystemItem> {
+pub fn system_items(tree: Option<&ScanTree>, snapshot: Option<&Snapshot>) -> Vec<SystemItem> {
     let sys = system_drive();
     let win = system_root().to_string_lossy().to_string();
     let pd = env_path("ProgramData").map_or_else(|| format!(r"{sys}\ProgramData"), |p| p.to_string_lossy().to_string());
-    let sizer = Sizer { tree };
+    let sizer = Sizer { tree, snapshot };
     let mut out = Vec::new();
 
     let hiber = file_size(&format!(r"{sys}\hiberfil.sys"));
@@ -146,7 +156,7 @@ pub fn system_items(tree: Option<&ScanTree>) -> Vec<SystemItem> {
             settings: None,
             warning: None,
         });
-    } else if tree.is_some() {
+    } else if tree.is_some() || snapshot.is_some() {
         out.push(SystemItem {
             id: "hibernation-off".into(),
             title: "Hibernation is off".into(),
@@ -182,7 +192,7 @@ pub fn system_items(tree: Option<&ScanTree>) -> Vec<SystemItem> {
     let old: Vec<String> =
         ["Windows.old", "$Windows.~BT", "$Windows.~WS", "$WinREAgent"].iter().map(|n| format!(r"{sys}\{n}")).collect();
     let (old_size, old_note) = sizer.folders(&old);
-    if old_size.is_some_and(|s| s > 0) || (tree.is_none() && std::path::Path::new(&old[0]).exists()) {
+    if old_size.is_some_and(|s| s > 0) || std::path::Path::new(&old[0]).exists() {
         out.push(SystemItem {
             id: "old-windows".into(),
             title: "Previous version of Windows".into(),

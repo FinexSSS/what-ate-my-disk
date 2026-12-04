@@ -443,7 +443,16 @@ async fn cleanup_plan(state: State<'_, AppState>) -> Result<CleanupPlan, String>
         let refs: Vec<&ScanTree> = trees.iter().map(|t| t.as_ref()).collect();
         let items = cleanup::plan(&fresh, &refs);
         *state.plan.lock().unwrap() = items.clone();
-        Ok(CleanupPlan { items, system: system_items(sys.as_deref()), system_scanned: sys.is_some() })
+        // Without a scan in this session, use the folder totals saved with the last check.
+        let snapshot = if sys.is_none() {
+            Store::open().ok().and_then(|s| {
+                let last = s.scans(&system_drive(), 1).ok()?.into_iter().next()?;
+                s.folders(last.id).ok()
+            })
+        } else {
+            None
+        };
+        Ok(CleanupPlan { items, system: system_items(sys.as_deref(), snapshot.as_ref()), system_scanned: sys.is_some() })
     })
     .await
 }
