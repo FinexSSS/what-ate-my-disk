@@ -4442,7 +4442,7 @@ dependencies = [
 
 [[package]]
 name = "wamd-agent"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde_json",
  "wamd-core",
@@ -4451,7 +4451,7 @@ dependencies = [
 
 [[package]]
 name = "wamd-core"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "blake3",
  "rayon",
@@ -4676,7 +4676,7 @@ dependencies = [
 
 [[package]]
 name = "what-ate-my-disk"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "serde",
  "serde_json",
