@@ -1,11 +1,10 @@
 //! What Ate My Disk background agent.
 //!
-//! A tiny native program (no web view) that lives in the notification area: it shows free space
-//! in its tooltip and in an optional desktop widget, runs the daily check at a quiet moment, and
-//! sends rare, calm notifications. With `--helper <verb>` it is instead the elevated helper that
-//! runs one of Windows' own cleanup tools.
-
-#![cfg_attr(not(test), windows_subsystem = "windows")]
+//! Runs inside the app's own program when it is started with `--agent`, without creating any
+//! web view, so it stays small: it lives in the notification area, shows free space in its
+//! tooltip and in an optional desktop widget, runs the daily check at a quiet moment, and sends
+//! rare, calm notifications. With `--helper <verb>` the same program is instead the elevated
+//! helper that runs one of Windows' own cleanup tools.
 
 mod watch;
 mod widget;
@@ -21,6 +20,7 @@ use wamd_core::util::now_unix;
 use wamd_core::{AGENT_WINDOW_CLASS, MSG_RELOAD_SETTINGS, MSG_SCAN_FINISHED, MSG_SCAN_NOW, helper};
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Gdi::InvalidateRect;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::Shell::*;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
@@ -63,12 +63,14 @@ fn with_app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
     APP.with(|a| a.try_borrow_mut().ok().and_then(|mut a| a.as_mut().map(f)))
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().map(String::as_str) == Some("--helper") {
-        let code = args.get(1).and_then(|v| helper::Verb::parse(v)).map_or(helper::EXIT_BAD_VERB, |v| helper::run(&v));
-        std::process::exit(code);
-    }
+/// Runs the elevated helper (`--helper <verb>`) and returns its exit code.
+pub fn helper_main(args: &[String]) -> i32 {
+    args.get(1).and_then(|v| helper::Verb::parse(v)).map_or(helper::EXIT_BAD_VERB, |v| helper::run(&v))
+}
+
+/// Runs the agent until the user stops it. `args` are the program arguments; `--scan-now` starts
+/// a check right away.
+pub fn run_agent(args: &[String]) {
     let scan_now = args.iter().any(|a| a == "--scan-now");
     if !win::single_instance() {
         if let Some(h) = win::find_agent() {

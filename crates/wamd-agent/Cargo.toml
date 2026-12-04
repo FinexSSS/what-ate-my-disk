@@ -7,16 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
-[[bin]]
-name = "wamd-agent"
-path = "src/main.rs"
-
 [dependencies]
 wamd-core.workspace = true
 serde_json.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true
-
-[build-dependencies]
-embed-resource = "3"

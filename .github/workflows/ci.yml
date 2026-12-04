@@ -5,17 +5,35 @@ on:
   workflow_dispatch:
 
 jobs:
-  rust:
+  build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      - name: Window (TypeScript)
+        working-directory: app
+        run: |
+          npm ci
+          npm run build
       - name: Build
         run: cargo build --workspace --locked
       - name: Test
         run: cargo test --workspace --locked
       - name: Clippy
         run: cargo clippy --workspace --locked
+      - name: Installer
+        working-directory: app
+        run: npx tauri build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: what-ate-my-disk-installer
+          path: target/release/bundle/nsis/*.exe
+          if-no-files-found: error

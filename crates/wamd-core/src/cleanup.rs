@@ -87,9 +87,9 @@ pub fn friendly_process(exe: &str) -> String {
     name.to_string()
 }
 
-/// Everything that can be cleaned on this PC. `tree` (the latest scan of the system drive or
-/// another drive) adds big old files and project build folders.
-pub fn plan(facts: &Facts, tree: Option<&ScanTree>) -> Vec<PlanItem> {
+/// Everything that can be cleaned on this PC. Scanned drives (`trees`) add big old files and
+/// project build folders.
+pub fn plan(facts: &Facts, trees: &[&ScanTree]) -> Vec<PlanItem> {
     let mut items: Vec<PlanItem> = catalog()
         .par_iter()
         .filter_map(|rule| {
@@ -154,7 +154,7 @@ pub fn plan(facts: &Facts, tree: Option<&ScanTree>) -> Vec<PlanItem> {
     if let Some(item) = old_downloads() {
         items.push(item);
     }
-    if let Some(tree) = tree {
+    for tree in trees {
         if let Some(item) = big_old_files(tree) {
             items.push(item);
         }

@@ -43,22 +43,19 @@ pub fn scale(v: i32, dpi: u32) -> i32 {
     (v as i64 * dpi as i64 / 96) as i32
 }
 
-/// The main app, next to this program.
+/// The app itself: the agent runs inside the same program.
 pub fn app_exe() -> Option<PathBuf> {
-    let me = std::env::current_exe().ok()?;
-    let p = me.parent()?.join("what-ate-my-disk.exe");
-    p.is_file().then_some(p)
+    std::env::current_exe().ok()
 }
 
-/// Opens the app, optionally on a page ("whatgrew", "clean", "home").
+/// Opens the app window, optionally on a page ("whatgrew", "clean", "home").
 pub fn open_app(page: Option<&str>) {
-    use windows_sys::Win32::UI::Shell::ShellExecuteW;
     let Some(exe) = app_exe() else { return };
-    let file = wide(&exe);
-    let verb = wide("open");
-    let params = wide(page.map(|p| format!("--page {p}")).unwrap_or_default());
-    // SAFETY: NUL-terminated strings that outlive the call.
-    unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), file.as_ptr(), params.as_ptr(), std::ptr::null(), SW_SHOWNORMAL) };
+    let mut cmd = std::process::Command::new(exe);
+    if let Some(p) = page {
+        cmd.args(["--page", p]);
+    }
+    let _ = cmd.spawn();
 }
 
 /// Opens a Windows settings page or tool by command.
@@ -121,10 +118,16 @@ pub fn size(bytes: u64) -> String {
 
 pub fn app_icon(px: i32) -> HICON {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
-    // SAFETY: icon resource 1 is embedded by build.rs; falls back to the stock icon.
+    // SAFETY: the app's icon is embedded by the Tauri build (resource 32512); falls back to the
+    // stock icon.
     unsafe {
         let inst = GetModuleHandleW(std::ptr::null());
-        let h = LoadImageW(inst, 1 as _, IMAGE_ICON, px, px, LR_DEFAULTCOLOR);
-        if !h.is_null() { h as HICON } else { LoadIconW(std::ptr::null_mut(), IDI_APPLICATION) }
+        for id in [32512usize, 1] {
+            let h = LoadImageW(inst, id as _, IMAGE_ICON, px, px, LR_DEFAULTCOLOR);
+            if !h.is_null() {
+                return h as HICON;
+            }
+        }
+        LoadIconW(std::ptr::null_mut(), IDI_APPLICATION)
     }
 }
