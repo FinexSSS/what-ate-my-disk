@@ -40,7 +40,8 @@ safely. It is meant to be easy for anyone, including people who are not comforta
   holds much more than when it was measured.
 - Administrator rights are used only for a fixed list of Windows' own tools, never for deleting
   files, and Windows asks every time.
-- No scary warnings, no "problems found" counts, no registry cleaning. Nothing is sent anywhere.
+- No scary warnings, no "problems found" counts, no registry cleaning. Nothing about your PC is sent
+  anywhere; the app only asks GitHub for the newest version when you check for updates.
 - Every cleanup is logged (History page and `cleanup-log.jsonl`).
 
 ## Parts

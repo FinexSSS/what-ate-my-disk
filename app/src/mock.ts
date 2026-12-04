@@ -29,6 +29,7 @@ let settings = {
   skipDrives: [] as string[],
   explorerMenu: false,
   autoClean: false,
+  autoUpdateCheck: false,
   firstRunDone: true,
 };
 
@@ -40,6 +41,7 @@ const scan = (id: number, drive: string, ago: number, total: number, free: numbe
 const overview = () => ({
   settings,
   agentRunning: true,
+  version: "0.1.4",
   elevated: false,
   lastCheck: now - 3 * 3600,
   drives: [
@@ -171,6 +173,7 @@ export async function answer(cmd: string, args?: Record<string, unknown>): Promi
     case "largest_files": return [{ path: "C:\hiberfil.sys", size: 6.3 * GB, modified: now, label: "Hibernation file" }, { path: "C:\Users\Ann\Videos\holiday.mp4", size: 2.1 * GB, modified: now - 200 * day, label: "holiday.mp4", place: "Videos" }];
     case "history": return history;
     case "get_settings": return settings;
+    case "check_update": return { current: "0.1.4", available: true, version: "0.1.5", notes: "Faster scans." };
     case "save_settings": settings = args?.settings as typeof settings; return null;
     default: return null;
   }

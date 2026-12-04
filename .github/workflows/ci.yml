@@ -39,7 +39,20 @@ jobs:
         run: cargo clippy --workspace --locked
       - name: Installer
         working-directory: app
-        run: npx tauri build
+        shell: bash
+        env:
+          # Signs the installer for in-app updates. Version tags must be signed.
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npx tauri build
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "The TAURI_SIGNING_PRIVATE_KEY secret is missing; releases must be signed." >&2
+            exit 1
+          else
+            npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: what-ate-my-disk-installer
@@ -51,4 +64,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" target/release/bundle/nsis/*.exe             --title "What Ate My Disk ${GITHUB_REF_NAME#v}"             --notes-file .github/release-notes.md
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          NAME="WhatAteMyDisk_${VER}_x64-setup.exe"
+          cd target/release/bundle/nsis
+          SRC="$(ls *-setup.exe | head -n 1)"
+          cp "$SRC" "$NAME"
+          # The update manifest the app reads: version, notes, and the signed installer.
+          jq -n \
+            --arg v "$VER" \
+            --arg notes "$(git log -1 --format=%s)" \
+            --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg sig "$(cat "$SRC.sig")" \
+            --arg url "https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${NAME}" \
+            '{version: $v, notes: $notes, pub_date: $date, platforms: {"windows-x86_64": {signature: $sig, url: $url}}}' \
+            > latest.json
+          gh release create "$GITHUB_REF_NAME" "$NAME" latest.json \
+            --title "What Ate My Disk ${VER}" \
+            --notes-file "$GITHUB_WORKSPACE/.github/release-notes.md"

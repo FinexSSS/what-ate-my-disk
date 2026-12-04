@@ -1,7 +1,67 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { Shared } from "../App";
-import { api, type Settings } from "../api";
-import { Modal, Toggle } from "../ui";
+import { api, on, type Settings, type UpdateInfo } from "../api";
+import { Modal, Notice, Toggle, Working } from "../ui";
+
+function Updates({ auto, setAuto, version }: { auto: boolean; setAuto: (v: boolean) => void; version: string }) {
+  const [state, setState] = useState<"idle" | "checking" | "installing">("idle");
+  const [info, setInfo] = useState<UpdateInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<[number, number | null] | null>(null);
+  useEffect(() => on<[number, number | null]>("update-progress", setProgress), []);
+
+  const check = async () => {
+    setState("checking");
+    setError(null);
+    try {
+      setInfo(await api.checkUpdate());
+    } catch (e) {
+      setError(String(e));
+    }
+    setState("idle");
+  };
+  const install = async () => {
+    setState("installing");
+    setError(null);
+    try {
+      await api.installUpdate();
+    } catch (e) {
+      setError(String(e));
+      setState("idle");
+    }
+  };
+  const pct = progress && progress[1] ? Math.round((progress[0] / progress[1]) * 100) : null;
+
+  return (
+    <section className="card stack">
+      <h2>Updates</h2>
+      <div className="row spread wrap">
+        <span>
+          You have version <strong>{info?.current ?? version}</strong>.
+          {info && !info.available && " It is the newest version."}
+        </span>
+        <button className="btn" onClick={check} disabled={state !== "idle"}>Check for updates</button>
+      </div>
+      {state === "checking" && <Working text="Asking GitHub for the newest version…" />}
+      {info?.available && state !== "installing" && (
+        <Notice kind="good" icon="sparkle">
+          <strong>Version {info.version} is ready to install.</strong>
+          {info.notes && <span>{info.notes}</span>}
+          <span className="muted small">The app closes while the installer runs and opens again by itself. Your settings and history are kept.</span>
+          <div><button className="btn primary" onClick={install}>Install and restart</button></div>
+        </Notice>
+      )}
+      {state === "installing" && <Working text={pct != null ? `Downloading the update… ${pct}%` : "Downloading the update…"} />}
+      {error && <Notice kind="warn"><span>{error}</span></Notice>}
+      <Toggle
+        label="Check for updates when the app opens"
+        help="At most once a day. Only the version number is asked from GitHub; nothing about your PC is sent."
+        checked={auto}
+        onChange={setAuto}
+      />
+    </section>
+  );
+}
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const hourText = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: "numeric" });
@@ -18,7 +78,7 @@ export default function SettingsPage(p: Shared) {
       <div className="page-head">
         <div>
           <h1>Settings</h1>
-          <p>Everything stays on this PC. The app sends nothing anywhere.</p>
+          <p>Everything stays on this PC. The app only contacts GitHub when it checks for updates.</p>
         </div>
       </div>
 
@@ -110,6 +170,8 @@ export default function SettingsPage(p: Shared) {
         <Toggle label="Show technical details" help="File paths and sources for experienced users." checked={s.expert} onChange={(v) => set({ expert: v })} />
       </section>
 
+      <Updates auto={s.autoUpdateCheck} setAuto={(v) => set({ autoUpdateCheck: v })} version={p.overview?.version ?? ""} />
+
       <section className="card stack">
         <h2>Your data</h2>
         <p className="muted">
@@ -122,7 +184,7 @@ export default function SettingsPage(p: Shared) {
       <section className="card stack">
         <h2>About</h2>
         <p className="muted small">
-          What Ate My Disk 0.1.3 · Free software under the GNU GPL version 3. Cleanup rules and their descriptions come from MangoDisk
+          What Ate My Disk {p.overview?.version} · Free software under the GNU GPL version 3. Cleanup rules and their descriptions come from MangoDisk
           (github.com/harry0703/MangoDisk), also GPL-3.0.
         </p>
       </section>

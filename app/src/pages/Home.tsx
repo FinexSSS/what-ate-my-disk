@@ -179,6 +179,14 @@ export default function Home(p: Shared) {
         {o.lastCheck && <CopySummary drives={o.drives} />}
       </div>
 
+      {p.update && (
+        <Notice kind="good" icon="sparkle">
+          <strong>Version {p.update.version} of What Ate My Disk is ready.</strong>
+          {p.update.notes && <span className="muted">{p.update.notes}</span>}
+          <div><button className="btn small primary" onClick={() => p.go("settings")}>See the update</button></div>
+        </Notice>
+      )}
+
       {neverChecked && !o.settings.firstRunDone ? <Welcome p={p} /> : sys && <MainDrive d={sys} p={p} />}
 
       {sys && sys.lastScan && (

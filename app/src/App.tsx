@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, on, type Overview, type ScanProgress, type Settings } from "./api";
+import { api, on, type Overview, type ScanProgress, type Settings, type UpdateInfo } from "./api";
 import { size, when } from "./format";
 import { Icon, Logo, UsageBar } from "./ui";
 import Home from "./pages/Home";
@@ -37,6 +37,8 @@ export interface Shared {
   /** Drive the Make space page is limited to (null = all drives). */
   cleanScope: string | null;
   setCleanScope: (d: string | null) => void;
+  /** A newer version found by the automatic check, if any. */
+  update: UpdateInfo | null;
 }
 
 function applyLook(s: Settings | undefined) {
@@ -53,6 +55,16 @@ export default function App() {
   const [drive, setDrive] = useState<string | null>(null);
   const [safeTotal, setSafeTotal] = useState<number | null>(null);
   const [cleanScope, setCleanScope] = useState<string | null>(null);
+  const [update, setUpdate] = useState<UpdateInfo | null>(null);
+  const autoCheck = overview?.settings.autoUpdateCheck ?? false;
+  useEffect(() => {
+    // At most once a day, and only when the user turned it on.
+    if (!autoCheck) return;
+    const last = Number(localStorage.getItem("lastUpdateCheck") ?? 0);
+    if (Date.now() - last < 86400000) return;
+    localStorage.setItem("lastUpdateCheck", String(Date.now()));
+    api.checkUpdate().then((u) => u.available && setUpdate(u)).catch(() => {});
+  }, [autoCheck]);
 
   const reload = useCallback(() => {
     api.overview().then((o) => {
@@ -113,7 +125,7 @@ export default function App() {
     await api.saveSettings(s);
   }, []);
 
-  const shared: Shared = { overview, reload, go, progress, scan, drive, setDrive, saveSettings, safeTotal, setSafeTotal, cleanScope, setCleanScope };
+  const shared: Shared = { overview, reload, go, progress, scan, drive, setDrive, saveSettings, safeTotal, setSafeTotal, cleanScope, setCleanScope, update };
   const scanning = Object.keys(progress).length > 0;
   const sysDrive = overview?.drives.find((d) => d.isSystem);
 

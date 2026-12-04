@@ -74,6 +74,16 @@ pub fn run(args: &[String]) {
                 window.app_handle().exit(0);
             }
         })
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .setup(|_| {
+            // After an update (or a restart) bring back the background helper the user turned on.
+            let s = Settings::load();
+            if (s.watch || s.widget) && agent_window().is_none()
+                && let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe).arg("--agent").spawn();
+                }
+            Ok(())
+        })
         .manage(state)
         .invoke_handler(tauri::generate_handler![
             initial_page,
@@ -97,6 +107,8 @@ pub fn run(args: &[String]) {
             open_path,
             open_tool,
             forget_history,
+            check_update,
+            install_update,
         ])
         .run(tauri::generate_context!())
         .expect("the window could not start");
@@ -149,6 +161,7 @@ struct Overview {
     drives: Vec<DriveView>,
     settings: Settings,
     agent_running: bool,
+    version: String,
     elevated: bool,
     last_check: Option<i64>,
 }
@@ -201,6 +214,7 @@ async fn overview(state: State<'_, AppState>) -> Result<Overview, String> {
             drives,
             settings: Settings::load(),
             agent_running: agent_window().is_some(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
             elevated: is_elevated(),
             last_check: store.last_scan_time().map_err(err)?,
         })
@@ -822,6 +836,60 @@ fn open_tool(target: String) -> Result<(), String> {
     };
     cmd.spawn().map_err(err)?;
     Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateInfo {
+    current: String,
+    available: bool,
+    version: Option<String>,
+    notes: Option<String>,
+}
+
+fn update_error(e: tauri_plugin_updater::Error) -> String {
+    let text = e.to_string();
+    if text.to_lowercase().contains("network") || text.to_lowercase().contains("request") || text.contains("dns") {
+        "Could not reach GitHub. Check your internet connection and try again.".into()
+    } else {
+        format!("Could not check for updates: {text}")
+    }
+}
+
+/// Asks GitHub whether a newer version has been released. Only runs when the user asks (or turned
+/// on the daily check); nothing about the PC is sent.
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Result<UpdateInfo, String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let current = app.package_info().version.to_string();
+    let update = app.updater().map_err(update_error)?.check().await.map_err(update_error)?;
+    Ok(match update {
+        Some(u) => UpdateInfo { current, available: true, version: Some(u.version.clone()), notes: u.body.clone() },
+        None => UpdateInfo { current, available: false, version: None, notes: None },
+    })
+}
+
+/// Downloads the new version, checks its signature, and runs the installer. On Windows the app
+/// closes while the installer runs and opens again afterwards.
+#[tauri::command]
+async fn install_update(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_updater::UpdaterExt;
+    let Some(update) = app.updater().map_err(update_error)?.check().await.map_err(update_error)? else {
+        return Err("You already have the newest version.".into());
+    };
+    let progress = app.clone();
+    let mut done: u64 = 0;
+    update
+        .download_and_install(
+            move |chunk, total| {
+                done += chunk as u64;
+                let _ = progress.emit("update-progress", (done, total));
+            },
+            || {},
+        )
+        .await
+        .map_err(update_error)?;
+    app.restart();
 }
 
 #[tauri::command]

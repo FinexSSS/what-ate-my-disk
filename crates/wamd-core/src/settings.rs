@@ -32,6 +32,8 @@ pub struct Settings {
     /// Once a week, clean the safe caches automatically (only those preselected as safe; apps
     /// that are open are skipped).
     pub auto_clean: bool,
+    /// Ask GitHub for a newer version when the app opens (at most once a day).
+    pub auto_update_check: bool,
     pub first_run_done: bool,
 }
 
@@ -51,6 +53,7 @@ impl Default for Settings {
             skip_drives: Vec::new(),
             explorer_menu: false,
             auto_clean: false,
+            auto_update_check: false,
             first_run_done: false,
         }
     }

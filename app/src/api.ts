@@ -20,6 +20,7 @@ export interface Settings {
   skipDrives: string[];
   explorerMenu: boolean;
   autoClean: boolean;
+  autoUpdateCheck: boolean;
   firstRunDone: boolean;
 }
 
@@ -63,6 +64,7 @@ export interface Overview {
   drives: DriveView[];
   settings: Settings;
   agentRunning: boolean;
+  version: string;
   elevated: boolean;
   lastCheck: number | null;
 }
@@ -145,6 +147,7 @@ export interface AppView {
   removableExtra: string | null;
   measured: number | null;
 }
+export interface UpdateInfo { current: string; available: boolean; version: string | null; notes: string | null }
 export interface CleanupRecord { id: number; at: number; item: string; label: string; method: string; freed: number; files: number; failed: number; detail: string }
 
 function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -174,6 +177,8 @@ export const api = {
   openPath: (path: string) => call<void>("open_path", { path }),
   openTool: (target: string) => call<void>("open_tool", { target }),
   forgetHistory: () => call<void>("forget_history"),
+  checkUpdate: () => call<UpdateInfo>("check_update"),
+  installUpdate: () => call<void>("install_update"),
 };
 
 export function on<T>(event: string, handler: (payload: T) => void): () => void {

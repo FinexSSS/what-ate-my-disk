@@ -28,15 +28,36 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis"],
+    "targets": [
+      "nsis"
+    ],
     "publisher": "FinexSSS",
     "copyright": "GPL-3.0-only",
     "category": "Utility",
     "shortDescription": "See what is filling your drives and free space safely",
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.ico"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
     "license": "GPL-3.0-only",
     "windows": {
-      "nsis": { "installMode": "currentUser" }
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDdERkVDRTU3M0Q2NzU2OUYKUldTZlZtYzlWODcrZldSZHlZUGVETi8rb09LNk9tZTNUZDYxOXk5OEtyTlRETjhhYkhhZERuVVQK",
+      "endpoints": [
+        "https://github.com/FinexSSS/what-ate-my-disk/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }
