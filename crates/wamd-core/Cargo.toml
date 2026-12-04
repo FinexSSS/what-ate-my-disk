@@ -1,0 +1,21 @@
+[package]
+name = "wamd-core"
+description = "Scanning, history, cleanup rules and safe deletion for What Ate My Disk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+toml = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+rayon = "1"
+blake3 = { version = "1", features = ["pure"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,18 @@
+[package]
+name = "wamd-agent"
+description = "Tray icon, desktop widget, daily checks and notifications for What Ate My Disk"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "wamd-agent"
+path = "src/main.rs"
+
+[dependencies]
+wamd-core.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
